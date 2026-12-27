@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Mis cuentas</title><link rel="manifest" href="manifest.json"><meta name="theme-color" content="#0f6b50">
+<meta name="claude:search" content="App personal de registro financiero. Se crean cuentas con nombre, color y moneda, se anotan ingresos, gastos, transferencias e inversiones, y se ven resúmenes por semana, mes y año.">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#eef2f0;--s:#fff;--t:#14261f;--m:#5b6d65;--l:#d3ddd8;--a:#0f6b50;--in:#0f7a4a;--out:#b3362c;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#0f1a16;--s:#192721;--t:#e8f1ec;--m:#97aaa1;--l:#2d3f37;--a:#5fd0a8;--in:#62d397;--out:#ff8a7d}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#0f1a16;--s:#192721;--t:#e8f1ec;--m:#97aaa1;--l:#2d3f37;--a:#5fd0a8;--in:#62d397;--out:#ff8a7d}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--t);font:16px 'Bricolage Grotesque',system-ui,sans-serif}
+main{max-width:640px;margin:auto;padding:16px 14px 90px}h1{font-size:1.6rem;margin:4px 0}h2{font-size:1.1rem;margin:22px 0 8px}
+button,input,select{font:inherit;color:inherit;border:1px solid var(--l);background:var(--s);border-radius:10px;padding:10px 12px}
+button{cursor:pointer}input,select{width:100%}label{display:block;margin:10px 0;color:var(--m)}label>*{color:var(--t);margin-top:4px}
+.p{background:var(--a);color:var(--bg);border-color:var(--a);font-weight:700}
+.g{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.card{background:var(--s);border:0;border-top:10px solid;border-radius:6px 6px 18px 18px;text-align:left;padding:12px}
+.card b{display:block;font-size:1.35rem}small{color:var(--m)}
+.r{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--l)}
+.in{color:var(--in)}.out{color:var(--out)}.bar{height:6px;border-radius:3px;background:var(--a);margin-top:4px}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;gap:6px;justify-content:center;background:var(--s);border-top:1px solid var(--l);padding:8px 8px calc(8px + env(safe-area-inset-bottom,0px))}
+nav button{flex:1;max-width:150px;padding:10px 0;font-size:.7rem}
+.on{border-color:var(--a);color:var(--a);font-weight:700}
+dialog{width:min(92vw,420px);background:var(--bg);color:var(--t);border:1px solid var(--l);border-radius:16px}
+</style></head><body>
+<main id="v">Cargando tus cuentas…</main>
+<nav id="n"></nav><dialog id="d"><form id="f"></form></dialog>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="firebase-config.js"></script>
+<script>
+const $=id=>document.getElementById(id),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const CUR={PEN:'S/',USD:'US$',EUR:'€'},KIND={in:'Ingreso',out:'Gasto',tr:'Transferencia',adj:'Rendimiento',lin:'Dinero de préstamo',lout:'Pago de préstamo'};
+let dl=null,info='',items=[],col=null,ready=false,tab='home',per='month',armed='';
+const day=d=>new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10);
+const fix=m=>m.pay&&(m.k==='lin'||m.k==='lout')?{...m,k:m.k==='lin'?'in':'out',cat:'cat-loan-'+m.k}:m;
+const VIRT={'cat-loan-lin':{name:'Cobro de préstamo'},'cat-loan-lout':{name:'Pago de préstamo'}};
+const all=t=>items.filter(i=>i.t===t).map(fix),get=id=>items.find(i=>i.id===id)||VIRT[id];
+let hide=false;try{hide=localStorage.getItem('ocultar')==='1'}catch(e){}
+const money=(c,cur)=>hide?CUR[cur]+' ••••':(c<0?'-':'')+CUR[cur]+' '+(Math.abs(c)/100).toLocaleString('es-PE',{minimumFractionDigits:2});
+const cents=s=>{const n=Number(String(s).trim().replace(',','.'));return String(s).trim()&&isFinite(n)?Math.round(n*100):NaN};
+const bal=a=>all('mov').reduce((s,m)=>s+(m.acc===a.id&&(!m.loan||m.pay)?(['in','adj','lin'].includes(m.k)?m.amt:-m.amt):0)+(m.to===a.id?m.got:0),a.init);
+function toast(msg){$('v').insertAdjacentHTML('afterbegin','<p class="out" role="alert">'+msg+'</p>');scrollTo(0,0)}
+async function save(o){const id=o.id||Date.now().toString(36)+Math.random().toString(36).slice(2,7),data={...o};delete data.id;
+ try{if(col)await col.doc(id).set(data);else{const next=items.filter(i=>i.id!==id).concat({...data,id});localStorage.setItem('cuentas',JSON.stringify(next));items=next;draw()}return true}catch(e){toast('No se pudo guardar. Inténtalo otra vez.');return false}}
+async function del(id){try{if(col)await col.doc(id).delete();else{items=items.filter(i=>i.id!==id);localStorage.setItem('cuentas',JSON.stringify(items));draw()}}catch(e){toast('No se pudo borrar.')}}
+const trash=id=>`<button data-del="${id}" aria-label="Borrar">${armed===id?'¿Borrar?':'✕'}</button>`;
+function movRow(m){const a=((!m.loan||m.pay)&&get(m.acc))||{name:'Sin cuenta',cur:m.cur||'PEN'},sign=m.k==='out'||m.k==='lout'||(m.k==='adj'&&m.amt<0)?'out':m.k==='tr'?'':'in';
+ const what=m.k==='tr'?a.name+' a '+(get(m.to)||{}).name:(get(m.cat)||{}).name||KIND[m.k];
+ return `<div class="r"><div style="flex:1">${esc(what)}<br><small>${esc(m.date)}, ${esc(a.name)}${m.note?', '+esc(m.note):''}</small></div><b class="${sign}">${money(m.k==='out'||m.k==='lout'?-m.amt:m.amt,a.cur)}</b>${trash(m.id)}</div>`}
+function draw(){if(!ready)return;
+ $('n').innerHTML=[['home','Cuentas'],['loan','Préstamos'],['plan','Planes'],['time','Tiempo'],['sum','Resumen'],['cats','Ajustes']].map(([k,l])=>`<button data-tab="${k}" class="${tab===k?'on':''}">${l}</button>`).join('');
+ const accs=all('acc'),movs=all('mov').sort((a,b)=>b.date.localeCompare(a.date)||b.at-a.at);let h='';
+ if(tab==='home'){
+  h='<h1>Mis cuentas</h1>'+alerts()+(col?'':'<p><small>Sin sincronización: los datos solo quedan en este equipo.</small></p>');
+  for(const [inv,title] of [[false,'Dinero disponible'],[true,'Inversiones']]){
+   const list=accs.filter(a=>!!a.inv===inv);const tot={};list.forEach(a=>tot[a.cur]=(tot[a.cur]||0)+bal(a));
+   h+=`<h2>${title}</h2><p><small>${Object.entries(tot).map(([c,v])=>money(v,c)).join(' y ')||(inv?'Crea una cuenta de tipo inversión.':'Crea tu primera cuenta.')}</small></p><div class="g">`+list.map(a=>`<button class="card" data-acc="${a.id}" style="border-top-color:${esc(a.color)}">${esc(a.name)}<b>${money(bal(a),a.cur)}</b></button>`).join('')+'</div>'}
+  h+='<p><button data-form="acc">+ Nueva cuenta</button></p>'+(accs.length?'<p class="g"><button class="p" data-form="in">+ Ingreso</button><button class="p" data-form="out">− Gasto</button><button data-form="tr">Transferir</button>'+(accs.some(a=>a.inv)?'<button data-form="adj">Actualizar inversión</button>':'')+'</p><h2>Últimos movimientos</h2>'+(movs.slice(0,20).map(movRow).join('')||'<small>Aún no hay movimientos.</small>'):'');
+ }else if(tab==='sum'){
+  const now=new Date(),from=per==='week'?day(new Date(now-6*864e5)):day(now).slice(0,per==='month'?7:4)+(per==='month'?'-01':'-01-01');
+  const list=movs.filter(m=>m.date>=from&&m.date<=day(now)&&m.k!=='tr');
+  h='<h1>Resumen</h1><p class="g">'+[['week','Últimos 7 días'],['month','Este mes'],['year','Este año']].map(([k,l])=>`<button data-per="${k}" class="${per===k?'on':''}">${l}</button>`).join('')+'</p>';
+  for(const c in CUR){const l=list.filter(m=>(get(m.acc)||{}).cur===c);if(!l.length)continue;
+   const sum=k=>l.filter(m=>m.k===k).reduce((s,m)=>s+m.amt,0);
+   h+=`<h2>En ${c}</h2><div class="r">Ingresos<b class="in">${money(sum('in'),c)}</b></div><div class="r">Gastos<b class="out">${money(sum('out'),c)}</b></div><div class="r">Balance<b>${money(sum('in')-sum('out'),c)}</b></div><div class="r">Ganancia o pérdida de inversiones<b>${money(sum('adj'),c)}</b></div>`;
+   for(const [k,title] of [['out','En qué gastaste'],['in','De dónde vino']]){const g={};l.filter(m=>m.k===k).forEach(m=>{const n=(get(m.cat)||{}).name||'Sin categoría';g[n]=(g[n]||0)+m.amt});
+    const e=Object.entries(g).sort((a,b)=>b[1]-a[1]);if(e.length)h+=`<h2>${title}</h2>`+e.map(([n,v])=>`<div style="margin:8px 0"><div style="display:flex;justify-content:space-between">${esc(n)}<span>${money(v,c)}</span></div><div class="bar" style="width:${v/e[0][1]*100}%"></div></div>`).join('')}}
+  if(!list.length)h+='<p>No hay ingresos ni gastos en este periodo.</p>';
+ }else if(tab==='plan'){h=plansView(movs);
+ }else if(tab==='time'){h=timeView(movs);
+ }else if(tab==='loan'){h=loansView();
+ }else{h='<h1>Categorías</h1>';
+  for(const k of ['in','out'])h+=`<h2>${KIND[k]}s</h2>`+all('cat').filter(c=>c.k===k).map(c=>`<div class="r">${esc(c.name)}${trash(c.id)}</div>`).join('')+`<p><button data-form="cat" data-k="${k}">+ Categoría de ${KIND[k].toLowerCase()}</button></p>`}
+ if(tab==='cats')h+='<p><button onclick="firebase.auth().signOut().then(()=>location.reload())">Cerrar sesión</button></p><h2>Copia de seguridad</h2><p><small>Descárgala cada cierto tiempo y guárdala en un lugar seguro.</small></p>'+(dl?'<p><button class="p" data-backup>Descargar copia</button></p>':'<p><small>La descarga no está disponible en esta vista.</small></p>')+'<label>Restaurar desde una copia<input type="file" id="up" accept=".json,application/json"></label><p role="status">'+esc(info)+'</p>';
+ $('v').innerHTML=(tab==='cats'?'':`<button data-eye style="float:right" aria-pressed="${hide}">${hide?'👁 Mostrar':'🙈 Ocultar'}</button>`)+h}
+const valid=i=>i&&/^[\w-]+$/.test(i.id)&&(i.t==='acc'?i.cur in CUR&&Number.isFinite(i.init):i.t==='bud'||i.t==='goal'?i.cur in CUR&&Number.isFinite(i.t==='bud'?i.amt:i.target):i.t==='sch'?i.cur in CUR&&Number.isFinite(i.amt)&&/^\d{4}-\d\d$/.test(i.last):i.t==='job'?[i.pay,i.bonus,i.dw,i.hd].every(Number.isFinite):i.t==='cfg'?typeof i.days==='string':i.t==='loan'?i.cur in CUR&&[i.principal,i.n,i.rate].every(Number.isFinite)&&i.n>0&&i.n<=600&&/^\d{4}-\d\d-\d\d$/.test(i.first):i.t==='cat'?i.k==='in'||i.k==='out':i.t==='mov'&&i.k in KIND&&Number.isFinite(i.amt)&&typeof i.date==='string'&&(i.k!=='tr'||Number.isFinite(i.got)));
+document.onchange=async e=>{if(e.target.id!=='up'||!e.target.files[0])return;
+ try{const list=JSON.parse(await e.target.files[0].text()).items;if(!Array.isArray(list)||!list.length||!list.every(valid))throw 0;
+  let n=0;for(const i of list)if(await save(i))n++;info='Se restauraron '+n+' de '+list.length+' registros.'}
+ catch(x){info='Ese archivo no es una copia válida de Mis cuentas.'}draw()};
+const field=(l,el)=>`<label>${l}${el}</label>`,opts=a=>a.map(([v,l])=>`<option value="${esc(v)}">${esc(l)}</option>`).join('');
+const sel=(n,a)=>`<select name="${n}">${opts(a)}</select>`,inp=(n,extra='')=>`<input name="${n}" ${extra}>`;
+const num=n=>inp(n,'inputmode="decimal" placeholder="0.00"');
+let mode,kind;
+function open(m,k){mode=m;kind=k;if(['loan','pay','lim','cfg','job','bud','goal','sch','add','run'].includes(m))return openX(m,k);const accs=all('acc'),ao=l=>l.map(a=>[a.id,a.name+' ('+money(bal(a),a.cur)+')']);let h='',title;
+ if(m==='acc'){title='Nueva cuenta';h=field('Nombre',inp('name','required maxlength="30" placeholder="Efectivo, ahorros…"'))+field('Color',inp('color','type="color" value="#0f6b50"'))+field('Moneda',sel('cur',[['PEN','Soles'],['USD','Dólares'],['EUR','Euros']]))+field('Tipo',sel('inv',[['','Dinero disponible'],['1','Inversión']]))+field('Cuánto tienes ahora',num('init'))}
+ else if(m==='cat'){title='Nueva categoría';h=field('Nombre',inp('name','required maxlength="30"'))}
+ else{title=m==='adj'?'Actualizar inversión':KIND[m];
+  h=field(m==='tr'?'Desde':'Cuenta',sel('acc',ao(m==='adj'?accs.filter(a=>a.inv):accs)));
+  if(m==='tr')h+=field('Hacia',sel('to',ao(accs)))+field('Monto que sale',num('amt'))+field('Monto que llega (solo si cambia la moneda)',num('got'));
+  else h+=field(m==='adj'?'Cuánto vale hoy':'Monto',num('amt'));
+  if(m==='in'||m==='out')h+=field('Categoría',sel('cat',[['','Sin categoría'],...all('cat').filter(c=>c.k===m).map(c=>[c.id,c.name])]));
+  h+=field('Fecha',inp('date',`type="date" required value="${day(new Date())}" max="${day(new Date())}"`))+field('Nota (opcional)',inp('note','maxlength="60"'))}
+ $('f').innerHTML=`<h2>${title}</h2>${h}<p class="out" id="err"></p><button class="p">Guardar</button> <button type="button" data-close>Cancelar</button>`;$('d').showModal()}
+$('f').onsubmit=e=>{e.preventDefault();const x=Object.fromEntries(new FormData(e.target)),err=t=>$('err').textContent=t;let o;if(['loan','pay','lim','cfg','job','bud','goal','sch','add','run'].includes(mode))return submitX(x,err);
+ if(mode==='acc'){const init=x.init.trim()?cents(x.init):0;if(isNaN(init))return err('Escribe un monto válido.');o={t:'acc',name:x.name,color:x.color,cur:x.cur,inv:!!x.inv,init}}
+ else if(mode==='cat')o={t:'cat',name:x.name,k:kind};
+ else{let amt=cents(x.amt);const a=get(x.acc);
+  if(isNaN(amt)||(mode!=='adj'&&amt<=0))return err('Escribe un monto válido.');
+  o={t:'mov',k:mode,acc:x.acc,amt,date:x.date,note:x.note,at:Date.now(),cat:x.cat||''};
+  if(mode==='adj'){o.amt=amt-bal(a);if(!o.amt)return err('El valor no cambió.')}
+  if(mode==='tr'){const b=get(x.to);if(a.id===b.id)return err('Elige dos cuentas distintas.');o.to=b.id;o.got=a.cur===b.cur?amt:cents(x.got);if(!(o.got>0))return err('Indica cuánto llega en la otra moneda.')}}
+ $('d').close();save(o)};
+document.onclick=async e=>{const b=e.target.closest('button');if(!b)return;const s=b.dataset;
+ if(s.plan)open(s.plan,s.id);
+ else if(s.edit)open('loan',s.edit);
+ else if(s.lim){$('d').close();open('lim',s.lim)}else if(s.pay)open('pay',s.pay);
+ else if('ics' in s)ics();
+ else if('eye' in s){hide=!hide;try{localStorage.setItem('ocultar',hide?'1':'0')}catch(x){}draw()}
+ else if('backup' in s){try{await dl.save({filename:'mis-cuentas-'+day(new Date())+'.json',data:JSON.stringify({items})});info='Copia generada.'}catch(x){info='No se descargó la copia.'}draw()}
+ else if('close' in s)$('d').close();
+ else if(s.tab){tab=s.tab;draw()}else if(s.per){per=s.per;draw()}else if(s.form)open(s.form,s.k);
+ else if(s.acc){const a=get(s.acc);$('f').innerHTML=`<h2>${esc(a.name)}</h2><b>${money(bal(a),a.cur)}</b>`+(all('mov').filter(m=>(m.acc===a.id&&(!m.loan||m.pay))||m.to===a.id).sort((x,y)=>y.date.localeCompare(x.date)).slice(0,30).map(m=>movRow(m).replace(/<button.*?<\/button>/,'')).join('')||'<p>Sin movimientos.</p>')+`<p><button type="button" data-close>Cerrar</button> <button type="button" data-lim="${a.id}">Alertas de saldo</button> ${trash(a.id)}</p>`;mode='';$('d').showModal()}
+ else if(s.del){if(armed!==s.del){armed=s.del;b.textContent='¿Borrar?';return}armed='';const o=get(s.del);$('d').close();
+  if(o.t==='acc')for(const m of all('mov').filter(m=>m.acc===o.id||m.to===o.id))await(m.loan?save({...m,acc:''}):del(m.id));
+  await del(o.id)}};
+const days=l=>String(l?.days??get('cfg')?.days??'3,1,0').split(',').filter(x=>x!=='').map(Number);
+function plan(l){const r=l.rate/100,i=!r?0:l.rt==='a'?(l.freq==='m'?Math.pow(1+r,1/12)-1:r):(l.freq==='m'?r:Math.pow(1+r,12)-1),q=i?l.principal*i/(1-Math.pow(1+i,-l.n)):l.principal/l.n,total=Math.round(q*l.n),C=Math.round(q);
+ const paid=all('mov').filter(m=>m.loan===l.id&&m.pay).reduce((s,m)=>s+m.amt,0),[y,mo,d]=l.first.split('-').map(Number);let cum=0;const due=[];
+ for(let k=0;k<l.n;k++){const amt=k<l.n-1?C:total-C*(l.n-1);cum+=amt;if(l.closed||cum<=paid)continue;const M=mo-1+k*(l.freq==='m'?1:12),last=new Date(y,M+1,0).getDate();due.push({l,k,date:day(new Date(y,M,Math.min(d,last),12)),amt:Math.min(amt,cum-paid)})}
+ return{C,total,paid,due,left:l.closed?0:Math.max(0,total-paid)}}
+const diff=d=>Math.round((new Date(d)-new Date(day(new Date())))/864e5);
+function alerts(){const out=[];
+ for(const l of all('loan'))for(const x of plan(l).due){const n=diff(x.date),d=days(l);if(n<0||(d.length&&n<=Math.max(...d)))out.push(`${l.dir==='owe'?'Pagar':'Cobrar'} ${esc(l.name)}: ${money(x.amt,l.cur)}, ${n<0?'vencido hace '+-n+' días':n?'en '+n+' días':'hoy'}`)}
+ for(const a of all('acc')){const b=bal(a);if(a.min!=null&&b<a.min)out.push(esc(a.name)+' está por debajo del mínimo');if(a.max!=null&&b>a.max)out.push(esc(a.name)+' superó el máximo')}
+ for(const s of all('sch')){const d=dueOf(s),n=diff(d);if(n<=3)out.push(`${s.k==='out'?'Pagar':'Cobrar'} ${esc(s.name)}: ${money(s.amt,s.cur)}, ${n<0?'vencido':n?'en '+n+' días':'hoy'}`)}
+ for(const b of all('bud'))if(spent(b)>b.amt)out.push('Te pasaste del presupuesto de '+esc(get(b.cat)?.name||'una categoría'));
+ return out.map(t=>`<div class="r out" role="status">⚠ ${t}</div>`).join('')}
+function loansView(){let h='<h1>Préstamos</h1><p><button class="p" data-form="loan">+ Nuevo préstamo</button></p>';
+ for(const [dir,title] of [['owe','Yo debo'],['lend','Me deben']]){h+=`<h2>${title}</h2>`+(all('loan').filter(l=>l.dir===dir).map(l=>{const p=plan(l),x=p.due[0];
+  return `<div class="card" style="border-top-color:var(--${dir==='owe'?'out':'in'});margin-bottom:10px">${esc(l.name)}<b>${money(p.left,l.cur)}</b><small>Cuota ${money(p.C,l.cur)}, total ${money(p.total,l.cur)}, interés ${money(p.total-l.principal,l.cur)}<br>${x?'Próxima: '+x.date+' ('+money(x.amt,l.cur)+')':'Pagado'}<br>${days(l).length?'Avisos: '+days(l).join(', ')+' días antes':'Sin avisos'}</small>
+  <details><summary>Cronograma pendiente</summary>${p.due.map(y=>`<div class="r">${y.k+1}. ${y.date}<span>${money(y.amt,l.cur)}</span></div>`).join('')}</details><p>${x?`<button data-pay="${l.id}">Registrar ${dir==='owe'?'pago':'cobro'}</button> `:''}<button data-edit="${l.id}">Editar</button> ${trash(l.id)}</p></div>`}).join('')||'<small>Nada por ahora.</small>')}
+ return h+`<h2>Recordatorios</h2><p><small>Los días de aviso se cambian en cada préstamo, con Editar.</small></p><p>${dl?'<button data-ics>Enviar a mi calendario</button>':''}</p><p role="status">${esc(info)}</p>`}
+const accOpts=cur=>[['','No mover ninguna cuenta'],...all('acc').filter(a=>a.cur===cur).map(a=>[a.id,a.name])];
+function openX(m,id){if(PM.includes(m))return openP(m,id);let h,title;
+ if(m==='loan'){title='Nuevo préstamo';h=field('Tipo',sel('dir',[['owe','Yo debo'],['lend','Yo presté']]))+field('Persona o banco',inp('name','required maxlength="40"'))+field('Moneda',sel('cur',[['PEN','Soles'],['USD','Dólares'],['EUR','Euros']]))+field('Monto prestado',num('principal'))+field('Número de cuotas',inp('n','type="number" min="1" max="600" required value="1"'))+field('Frecuencia',sel('freq',[['m','Mensual'],['a','Anual']]))+field('Interés % (opcional)',num('rate'))+field('El interés es',sel('rt',[['a','Anual efectivo (TEA)'],['m','Mensual']]))+field('Fecha de la primera cuota',inp('first','type="date" required'))}
+ else if(m==='pay'){const l=get(id),p=plan(l);title=(l.dir==='owe'?'Pago a ':'Cobro a ')+esc(l.name);h=field('Monto (puedes adelantar)',inp('amt',`inputmode="decimal" value="${(p.due[0].amt/100).toFixed(2)}"`))+field(l.dir==='owe'?'Sale de la cuenta':'Entra a la cuenta',sel('acc',[['','Elige una cuenta'],...accOpts(l.cur).slice(1),['-','Solo marcar la cuota, sin mover cuentas']]))+field('Fecha',inp('date',`type="date" required value="${day(new Date())}"`))+'<label><input type="checkbox" name="close" style="width:auto"> Con esto queda saldado</label>'}
+ else if(m==='lim'){const a=get(id),v=c=>c!=null?`value="${c/100}"`:'';title='Alertas de '+esc(a.name);h=field('Avisar si baja de (opcional)',inp('min','inputmode="decimal" '+v(a.min)))+field('Avisar si supera (opcional)',inp('max','inputmode="decimal" '+v(a.max)))}
+ else if(m==='job'){const j=get('job'),v=(n,val)=>inp(n,`inputmode="decimal" required value="${val}"`);title='Mi trabajo';h=field('Sueldo mensual (S/)',v('pay',j?j.pay/100:''))+field('Bono mensual (S/)',v('bonus',j?j.bonus/100:0))+field('Días que trabajas por semana',v('dw',j?.dw??5))+field('Horas por día',v('hd',j?.hd??8))}
+ else{title='Días de aviso';h=field('Días antes, separados por comas (0 = el mismo día)',inp('days',`required value="${days().join(',')}"`))}
+ $('f').innerHTML=`<h2>${title}</h2>${h}<p class="out" id="err"></p><button class="p">Guardar</button> <button type="button" data-close>Cancelar</button>`;
+ if(m==='loan'){const f=$('f'),l=id&&get(id);$('err').insertAdjacentHTML('beforebegin',field('Avisar estos días antes (ej. 3,1,0; vacío = sin avisos)',inp('days')));f.elements.days.value=days(l).join(',');
+  if(l){f.querySelector('h2').textContent='Editar préstamo';for(const k of ['dir','name','cur','n','freq','rt','first'])f.elements[k].value=l[k];f.elements.principal.value=l.principal/100;f.elements.rate.value=l.rate||'';
+   if(l.closed)$('err').insertAdjacentHTML('beforebegin','<label><input type="checkbox" name="closed" style="width:auto" checked> Marcado como saldado</label>')}}
+ $('d').showModal()}
+async function submitX(x,err){const done=()=>$('d').close();
+ if(PM.includes(mode))return submitP(x,err,done);
+ if(mode==='job'){const pay=cents(x.pay),bonus=cents(x.bonus),dw=Number(x.dw.replace(',','.')),hd=Number(x.hd.replace(',','.'));if(!(pay>0&&bonus>=0&&dw>0&&dw<=7&&hd>0&&hd<=24))return err('Revisa los datos.');done();return save({id:'job',t:'job',pay,bonus,dw,hd})}
+ if(mode==='cfg'){const a=x.days.split(',').map(v=>v.trim()).filter(Boolean).map(Number);if(!a.length||a.some(v=>!Number.isInteger(v)||v<0||v>60))return err('Usa números del 0 al 60.');done();return save({id:'cfg',t:'cfg',days:a.join(',')})}
+ if(mode==='lim'){const f=v=>v.trim()?cents(v):null,min=f(x.min),max=f(x.max);if(Number.isNaN(min)||Number.isNaN(max))return err('Monto no válido.');done();return save({...get(kind),min,max})}
+ const mov=(l,k,amt,acc,date,pay)=>save({t:'mov',k,amt,acc,date,pay,loan:l.id,cur:l.cur,note:l.name,at:Date.now(),cat:''});
+ if(mode==='pay'){const l=get(kind),amt=cents(x.amt);if(!(amt>0))return err('Monto no válido.');if(!x.acc)return err('Elige una cuenta.');if(x.acc==='-')x.acc='';done();await mov(l,l.dir==='owe'?'lout':'lin',amt,x.acc,x.date,true);if(x.close)await save({...l,closed:true});return}
+ const principal=cents(x.principal),n=Number(x.n),rate=x.rate.trim()?Number(x.rate.replace(',','.')):0;
+ if(!(principal>0)||!Number.isInteger(n)||n<1||!(rate>=0))return err('Revisa el monto, las cuotas y el interés.');
+ if(x.acc&&get(x.acc).cur!==x.cur)return err('La cuenta debe ser de la misma moneda.');
+ const old=kind&&get(kind),dl2=x.days.split(',').map(v=>v.trim()).filter(Boolean).map(Number);
+ if(dl2.some(v=>!Number.isInteger(v)||v<0||v>60))return err('Los días de aviso van del 0 al 60, separados por comas.');
+ const linked=old?all('mov').filter(m=>m.loan===old.id):[];
+ if(linked.length&&x.cur!==old.cur)return err('Este préstamo ya tiene movimientos: no se puede cambiar la moneda.');
+ const l={...old,id:old?old.id:'l'+Date.now().toString(36),days:dl2.join(','),closed:!!x.closed,t:'loan',dir:x.dir,name:x.name,cur:x.cur,principal,n,rate,rt:x.rt,freq:x.freq,first:x.first};done();
+ if(!await save(l))return;
+ for(const m of linked)await save({...m,cat:'',k:(l.dir==='owe')===!!m.pay?'lout':'lin',note:l.name,amt:m.pay?m.amt:principal});
+ if(!old&&x.acc)await mov(l,l.dir==='owe'?'lin':'lout',principal,x.acc,day(new Date()),false)}
+async function ics(){const out=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Mis cuentas//ES'],clean=t=>String(t).replace(/[\\;,\r\n]/g,' '),stamp=new Date().toISOString().replace(/[-:]|\.\d+/g,'');
+ for(const l of all('loan'))for(const x of plan(l).due.filter(x=>diff(x.date)>=0)){const t=(l.dir==='owe'?'Pagar ':'Cobrar ')+clean(l.name),d=x.date.replace(/-/g,'');
+  out.push('BEGIN:VEVENT','UID:'+l.id+'-'+x.k+'@miscuentas','DTSTAMP:'+stamp,'DTSTART:'+d+'T090000','DURATION:PT30M','SUMMARY:'+t,'DESCRIPTION:Cuota '+(x.k+1)+': '+CUR[l.cur]+' '+(x.amt/100).toFixed(2));
+  for(const n of days(l))out.push('BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+t,'TRIGGER:'+(n?'-P'+n+'D':'PT0S'),'END:VALARM');out.push('END:VEVENT')}
+ for(const s of all('sch')){const t=(s.k==='out'?'Pagar ':'Cobrar ')+clean(s.name),dom=s.dom;out.push('BEGIN:VEVENT','UID:'+s.id+'@miscuentas','DTSTAMP:'+stamp,'DTSTART:'+dueOf(s).replace(/-/g,'')+'T090000','DURATION:PT30M','RRULE:FREQ=MONTHLY;'+(dom>28?'BYMONTHDAY='+[28,29,30,31].filter(n=>n<=dom)+';BYSETPOS=-1':'BYMONTHDAY='+dom),'SUMMARY:'+t);for(const n of [3,1,0])out.push('BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+t,'TRIGGER:'+(n?'-P'+n+'D':'PT0S'),'END:VALARM');out.push('END:VEVENT')}
+ if(out.length<4){info='No hay cuotas futuras.'}else try{await dl.save({filename:'recordatorios.ics',data:out.concat('END:VCALENDAR').join('\r\n')});info='Archivo generado. Ábrelo con tu calendario.'}catch(e){info='No se descargó el archivo.'}draw()}
+const hourly=j=>(j.pay+j.bonus)/(j.dw*52/12*j.hd);
+function work(c){const j=get('job'),min=Math.round(Math.abs(c)/hourly(j)*60),h=Math.floor(min/60);return (h?h+' h ':'')+min%60+' min ('+(min/60/j.hd).toLocaleString('es-PE',{maximumFractionDigits:1})+' días)'}
+function timeView(movs){const j=get('job');let h='<h1>Tiempo de trabajo</h1>';
+ if(!j)return h+'<p>Cuéntame cuánto ganas y cuánto trabajas.</p><p><button class="p" data-form="job">Configurar mi trabajo</button></p>';
+ h+=`<div class="r">Tu hora vale<b>${money(Math.round(hourly(j)),'PEN')}</b></div><div class="r">Tu día vale<b>${money(Math.round(hourly(j)*j.hd),'PEN')}</b></div><p><button data-form="job">Editar mi trabajo</button></p><h2>¿Cuánto me cuesta?</h2><label>Precio en soles<input id="price" inputmode="decimal" placeholder="0.00"></label><p><b id="cost" role="status"></b></p>`;
+ const now=new Date(),from=per==='week'?day(new Date(now-6*864e5)):day(now).slice(0,per==='month'?7:4)+(per==='month'?'-01':'-01-01');
+ h+='<p class="g">'+[['week','Últimos 7 días'],['month','Este mes'],['year','Este año']].map(([k,l])=>`<button data-per="${k}" class="${per===k?'on':''}">${l}</button>`).join('')+'</p>';
+ const list=movs.filter(m=>(m.k==='in'||m.k==='out')&&m.date>=from&&m.date<=day(now)&&get(m.acc)?.cur==='PEN');
+ for(const [k,title] of [['out','Gastos'],['in','Ingresos']]){const l=list.filter(m=>m.k===k),t=l.reduce((s,m)=>s+m.amt,0);
+  h+=`<h2>${title}: ${work(t)}</h2>`+l.map(m=>`<div class="r"><div>${esc(get(m.cat)?.name||'Sin categoría')}<br><small>${esc(m.date)}, ${money(m.amt,'PEN')}</small></div><b class="${k}">${work(m.amt)}</b></div>`).join('')}
+ return h}
+document.oninput=e=>{if(e.target.id!=='price')return;const c=cents(e.target.value);$('cost').textContent=c>0?work(c)+' de trabajo':''};
+const PM=['bud','goal','sch','add','run'];
+const shift=(ym,n)=>{const [y,m]=ym.split('-').map(Number);return day(new Date(y,m-1+n,1,12)).slice(0,7)};
+function dueOf(s){const ym=shift(s.last,1),[y,m]=ym.split('-').map(Number);return ym+'-'+String(Math.min(s.dom,new Date(y,m,0).getDate())).padStart(2,'0')}
+const spent=b=>all('mov').filter(m=>m.k==='out'&&m.cat===b.cat&&m.date.startsWith(day(new Date()).slice(0,7))&&get(m.acc)?.cur===b.cur).reduce((s,m)=>s+m.amt,0);
+function plansView(){const edit=(m,i,l)=>`<button data-plan="${m}" data-id="${i.id}">${l}</button>`,bar=p=>`<div class="bar" style="width:${Math.min(100,Math.max(0,p))}%"></div>`;
+ let h='<h1>Planes</h1><h2>Presupuestos del mes</h2>';
+ h+=all('bud').map(b=>{const s=spent(b);return `<div class="r"><div style="flex:1">${esc(get(b.cat)?.name||'Categoría borrada')}<br><small>${money(s,b.cur)} de ${money(b.amt,b.cur)}</small>${bar(s/b.amt*100)}</div>${edit('bud',b,'Editar')}${trash(b.id)}</div>`}).join('')+'<p><button data-form="bud">+ Presupuesto</button></p><h2>Objetivos</h2>';
+ h+=all('goal').map(g=>{const left=Math.max(0,g.target-g.saved),[y,m]=(g.date||'0-0').split('-').map(Number),now=new Date(),months=Math.max(1,(y-now.getFullYear())*12+m-1-now.getMonth());return `<div class="r"><div style="flex:1">${esc(g.name)}<br><small>${money(g.saved,g.cur)} de ${money(g.target,g.cur)}${g.date&&left?', ahorra '+money(Math.ceil(left/months),g.cur)+' al mes hasta '+esc(g.date):''}</small>${bar(g.saved/g.target*100)}</div>${edit('add',g,'Abonar')}${edit('goal',g,'Editar')}${trash(g.id)}</div>`}).join('')+'<p><button data-form="goal">+ Objetivo</button></p><h2>Pagos y cobros mensuales</h2>';
+ h+=all('sch').map(s=>`<div class="r"><div style="flex:1">${esc(s.name)}<br><small>${money(s.amt,s.cur)}, próximo: ${dueOf(s)}</small></div>${edit('run',s,'Registrar')}${edit('sch',s,'Editar')}${trash(s.id)}</div>`).join('');
+ return h+'<p><button data-form="sch">+ Programar</button> '+(dl?'<button data-ics>Enviar a mi calendario</button>':'')+'</p><p role="status">'+esc(info)+'</p>'}
+function openP(m,id){const o=id?get(id):null,v=c=>c!=null?`value="${c/100}"`:'',amt=(n,c)=>inp(n,'inputmode="decimal" '+v(c)),cur=field('Moneda',sel('cur',[['PEN','Soles'],['USD','Dólares'],['EUR','Euros']]));let h,title;
+ const cats=k=>all('cat').filter(c=>!k||c.k===k).map(c=>[c.id,c.name+(k?'':' ('+KIND[c.k].toLowerCase()+')')]);
+ if(m==='bud'){title='Presupuesto mensual';h=field('Categoría de gasto',sel('cat',cats('out')))+cur+field('Límite al mes',amt('amt',o?.amt))}
+ else if(m==='goal'){title='Objetivo';h=field('Nombre',inp('name','required maxlength="40"'))+cur+field('Meta',amt('target',o?.target))+field('Ya tengo ahorrado',amt('saved',o?.saved))+field('Fecha límite (opcional)',inp('date','type="date"'))}
+ else if(m==='add'){title='Abonar a '+esc(o.name);h=field('Monto (negativo para retirar)',inp('amt','required'))+'<p><small>Solo actualiza el objetivo, no mueve tus cuentas.</small></p>'}
+ else if(m==='sch'){title='Programar pago o cobro';h=field('Nombre',inp('name','required maxlength="40"'))+field('Tipo',sel('k',[['out','Pago'],['in','Cobro']]))+cur+field('Monto',amt('amt',o?.amt))+field('Día del mes',inp('dom','type="number" min="1" max="31" required'))+field('Categoría',sel('cat',[['','Sin categoría'],...cats()]))}
+ else{title='Registrar '+esc(o.name);h=field('Cuenta',sel('acc',accOpts(o.cur).slice(1)))+field('Monto',amt('amt',o.amt))+field('Fecha',inp('date',`type="date" required value="${day(new Date())}"`))}
+ $('f').innerHTML=`<h2>${title}</h2>${h}<p class="out" id="err"></p><button class="p">Guardar</button> <button type="button" data-close>Cancelar</button>`;
+ if(o&&m!=='add'&&m!=='run')for(const k of ['cat','cur','name','date','k','dom'])if($('f').elements[k])$('f').elements[k].value=o[k]??'';
+ $('d').showModal()}
+async function submitP(x,err,done){const o=kind?get(kind):null,base=t=>({...o,id:o?o.id:t+Date.now().toString(36),t}),bad=()=>err('Revisa los datos.');
+ if(mode==='bud'){const amt=cents(x.amt);if(!(amt>0)||!x.cat)return bad();done();return save({...base('bud'),cat:x.cat,cur:x.cur,amt})}
+ if(mode==='goal'){const target=cents(x.target),saved=x.saved.trim()?cents(x.saved):0;if(!(target>0)||!(saved>=0))return bad();done();return save({...base('goal'),name:x.name,cur:x.cur,target,saved,date:x.date})}
+ if(mode==='add'){const n=cents(x.amt);if(!n)return bad();done();return save({...o,saved:Math.max(0,o.saved+n)})}
+ if(mode==='sch'){const amt=cents(x.amt),dom=Number(x.dom),now=day(new Date()),ym=now.slice(0,7);if(!(amt>0)||!Number.isInteger(dom)||dom<1||dom>31)return bad();done();return save({...base('sch'),name:x.name,k:x.k,cur:x.cur,amt,dom,cat:x.cat,last:o?o.last:dom<Number(now.slice(8))?ym:shift(ym,-1)})}
+ const amt=cents(x.amt);if(!(amt>0)||!x.acc)return err('Elige una cuenta y un monto.');done();
+ if(await save({t:'mov',k:o.k,amt,acc:x.acc,date:x.date,cat:o.cat,note:o.name,at:Date.now()}))await save({...o,last:shift(o.last,1)})}
+async function seed(){const c={in:['Sueldo','Servicio','Bono','Regalo'],out:['Luz','Agua','Internet','Restaurante','Cocina','Comida rápida','Tienda']};
+ for(const k in c)for(const name of c[k])await save({id:'cat-'+k+'-'+c[k].indexOf(name),t:'cat',k,name})}
+let seeded=false;
+dl={async save({filename,data}){const u=URL.createObjectURL(new Blob([data])),l=document.createElement('a');l.href=u;l.download=filename;l.click();setTimeout(()=>URL.revokeObjectURL(u),1e4)}};
+if(firebaseConfig.apiKey.startsWith('PEGA'))$('v').textContent='Falta pegar tu configuración en firebase-config.js';
+else{firebase.initializeApp(firebaseConfig);const auth=firebase.auth();
+ auth.onAuthStateChanged(u=>{if(!u){$('v').innerHTML='<h1>Mis cuentas</h1><p><button class="p" id="login">Entrar con Google</button></p><p class="out" id="le"></p>';
+   $('login').onclick=()=>auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(e=>$('le').textContent='No se pudo entrar: '+e.code);return}
+  col=firebase.firestore().collection('users/'+u.uid+'/items');
+  col.onSnapshot({includeMetadataChanges:true},q=>{items=q.docs.map(d=>({...d.data(),id:d.id}));if(q.metadata.fromCache&&!items.length)return;ready=true;draw();if(!items.length&&!seeded){seeded=true;seed()}},()=>{$('v').textContent='No se pudieron cargar tus datos. Revisa las reglas de Firestore.'})})}
+</script></body></html>
