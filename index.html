@@ -25,6 +25,7 @@ dialog{width:min(92vw,420px);background:var(--bg);color:var(--t);border:1px soli
 nav svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 #fab{position:fixed;right:16px;bottom:calc(84px + env(safe-area-inset-bottom,0px));width:60px;height:60px;border-radius:50%;font-size:2rem;padding:0;box-shadow:0 6px 20px #f0233f66}#fab[hidden]{display:none}
 main{padding-bottom:160px}
+.eye{float:right;width:44px;height:44px;padding:10px;border-radius:50%}.eye svg{display:block;width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 </style></head><body>
 <main id="v">Cargando tus cuentas…</main>
 <nav id="n"></nav><button id="fab" class="p" data-quick aria-label="Registrar movimiento" hidden>+</button><dialog id="d"><form id="f"></form></dialog>
@@ -80,7 +81,7 @@ function draw(){if(!ready)return;
  }else{h='<h1>Categorías</h1>';
   for(const k of ['in','out'])h+=`<h2>${KIND[k]}s</h2>`+all('cat').filter(c=>c.k===k).map(c=>`<div class="r">${esc(c.name)}${trash(c.id)}</div>`).join('')+`<p><button data-form="cat" data-k="${k}">+ Categoría de ${KIND[k].toLowerCase()}</button></p>`}
  if(tab==='cats')h+='<p><button onclick="firebase.auth().signOut().then(()=>location.reload())">Cerrar sesión</button></p><h2>Copia de seguridad</h2><p><small>Descárgala cada cierto tiempo y guárdala en un lugar seguro.</small></p>'+(dl?'<p><button class="p" data-backup>Descargar copia</button></p>':'<p><small>La descarga no está disponible en esta vista.</small></p>')+'<label>Restaurar desde una copia<input type="file" id="up" accept=".json,application/json"></label><p role="status">'+esc(info)+'</p>';
- $('v').innerHTML=(tab==='cats'?'':`<button data-eye style="float:right" aria-pressed="${hide}">${hide?'👁 Mostrar':'🙈 Ocultar'}</button>`)+h}
+ $('v').innerHTML=(tab==='cats'?'':`<button data-eye class="eye" aria-pressed="${hide}" aria-label="${hide?'Mostrar montos':'Ocultar montos'}" title="${hide?'Mostrar montos':'Ocultar montos'}"><svg viewBox="0 0 24 24" aria-hidden="true">${hide?'<path d="M3 10c2.5 3.3 5.5 5 9 5s6.500-1.700 9-5M5 12.500 3.500 15M9.500 14.800 9 17.700M14.500 14.800 15 17.700M19 12.500 20.500 15"/>':'<path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle cx="12" cy="12" r="3"/>'}</svg></button>`)+h}
 const valid=i=>i&&/^[\w-]+$/.test(i.id)&&(i.t==='acc'?i.cur in CUR&&Number.isFinite(i.init):i.t==='bud'||i.t==='goal'?i.cur in CUR&&Number.isFinite(i.t==='bud'?i.amt:i.target):i.t==='sch'?i.cur in CUR&&Number.isFinite(i.amt)&&/^\d{4}-\d\d$/.test(i.last):i.t==='job'?[i.pay,i.bonus,i.dw,i.hd].every(Number.isFinite):i.t==='cfg'?typeof i.days==='string':i.t==='loan'?i.cur in CUR&&[i.principal,i.n,i.rate].every(Number.isFinite)&&i.n>0&&i.n<=600&&/^\d{4}-\d\d-\d\d$/.test(i.first):i.t==='cat'?i.k==='in'||i.k==='out':i.t==='mov'&&i.k in KIND&&Number.isFinite(i.amt)&&typeof i.date==='string'&&(i.k!=='tr'||Number.isFinite(i.got)));
 document.onchange=async e=>{if(e.target.id!=='up'||!e.target.files[0])return;
  try{const list=JSON.parse(await e.target.files[0].text()).items;if(!Array.isArray(list)||!list.length||!list.every(valid))throw 0;
