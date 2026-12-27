@@ -1,13 +1,11 @@
 <!doctype html>
 <html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Mis cuentas</title><link rel="manifest" href="manifest.json"><meta name="theme-color" content="#0f6b50">
+<title>Smart Wallet</title><link rel="icon" href="sw-192.png"><link rel="apple-touch-icon" href="sw-192.png"><link rel="manifest" href="manifest.json"><meta name="theme-color" content="#000000">
 <meta name="claude:search" content="App personal de registro financiero. Se crean cuentas con nombre, color y moneda, se anotan ingresos, gastos, transferencias e inversiones, y se ven resúmenes por semana, mes y año.">
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,700&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:light;--bg:#eef2f0;--s:#fff;--t:#14261f;--m:#5b6d65;--l:#d3ddd8;--a:#0f6b50;--in:#0f7a4a;--out:#b3362c;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
-@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#0f1a16;--s:#192721;--t:#e8f1ec;--m:#97aaa1;--l:#2d3f37;--a:#5fd0a8;--in:#62d397;--out:#ff8a7d}}
-:root[data-theme=dark]{color-scheme:dark;--bg:#0f1a16;--s:#192721;--t:#e8f1ec;--m:#97aaa1;--l:#2d3f37;--a:#5fd0a8;--in:#62d397;--out:#ff8a7d}
+:root{color-scheme:dark;--bg:#0b0a0c;--s:#19161a;--t:#f6f2f3;--m:#a79ea1;--l:#33292d;--a:#f0233f;--in:#4fd695;--out:#ff8f7a;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--t);font:16px 'Bricolage Grotesque',system-ui,sans-serif}
 main{max-width:640px;margin:auto;padding:16px 14px 90px}h1{font-size:1.6rem;margin:4px 0}h2{font-size:1.1rem;margin:22px 0 8px}
 button,input,select{font:inherit;color:inherit;border:1px solid var(--l);background:var(--s);border-radius:10px;padding:10px 12px}
@@ -22,9 +20,14 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;gap:6px;justify-content:
 nav button{flex:1;max-width:150px;padding:10px 0;font-size:.7rem}
 .on{border-color:var(--a);color:var(--a);font-weight:700}
 dialog{width:min(92vw,420px);background:var(--bg);color:var(--t);border:1px solid var(--l);border-radius:16px}
+.p{background:linear-gradient(135deg,#f0233f,#a50018);color:#fff;border:0}
+.hero{background:linear-gradient(135deg,#d90f2c,#3a0008 70%,#161216);color:#fff;border-radius:20px;padding:18px;margin:10px 0}.hero b{display:block;font-size:2rem}
+nav svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#fab{position:fixed;right:16px;bottom:calc(84px + env(safe-area-inset-bottom,0px));width:60px;height:60px;border-radius:50%;font-size:2rem;padding:0;box-shadow:0 6px 20px #f0233f66}#fab[hidden]{display:none}
+main{padding-bottom:160px}
 </style></head><body>
 <main id="v">Cargando tus cuentas…</main>
-<nav id="n"></nav><dialog id="d"><form id="f"></form></dialog>
+<nav id="n"></nav><button id="fab" class="p" data-quick aria-label="Registrar movimiento" hidden>+</button><dialog id="d"><form id="f"></form></dialog>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
@@ -49,11 +52,14 @@ const trash=id=>`<button data-del="${id}" aria-label="Borrar">${armed===id?'¿Bo
 function movRow(m){const a=((!m.loan||m.pay)&&get(m.acc))||{name:'Sin cuenta',cur:m.cur||'PEN'},sign=m.k==='out'||m.k==='lout'||(m.k==='adj'&&m.amt<0)?'out':m.k==='tr'?'':'in';
  const what=m.k==='tr'?a.name+' a '+(get(m.to)||{}).name:(get(m.cat)||{}).name||KIND[m.k];
  return `<div class="r"><div style="flex:1">${esc(what)}<br><small>${esc(m.date)}, ${esc(a.name)}${m.note?', '+esc(m.note):''}</small></div><b class="${sign}">${money(m.k==='out'||m.k==='lout'?-m.amt:m.amt,a.cur)}</b>${trash(m.id)}</div>`}
+const IC={home:'M3 7h18v13H3zM3 7l13-4v4M16 13h2',loan:'M4 8h14l-4-4M20 16H6l4 4',plan:'M12 3a9 9 0 109 9M12 8a4 4 0 104 4M12 12l8-8',time:'M12 3a9 9 0 100 18 9 9 0 000-18zM12 7v5l3 2',sum:'M5 20V11M12 20V4M19 20v-6',cats:'M4 7h16M4 17h16M9 4v6M15 14v6'};
+function hero(){const t={};all('acc').filter(a=>!a.inv).forEach(a=>t[a.cur]=(t[a.cur]||0)+bal(a));return '<div class="hero">Saldo disponible'+(Object.entries(t).map(([c,v])=>`<b>${money(v,c)}</b>`).join('')||'<b>S/ 0.00</b>')+'</div>'}
 function draw(){if(!ready)return;
- $('n').innerHTML=[['home','Cuentas'],['loan','Préstamos'],['plan','Planes'],['time','Tiempo'],['sum','Resumen'],['cats','Ajustes']].map(([k,l])=>`<button data-tab="${k}" class="${tab===k?'on':''}">${l}</button>`).join('');
+ $('n').innerHTML=[['home','Cuentas'],['loan','Préstamos'],['plan','Planes'],['time','Tiempo'],['sum','Resumen'],['cats','Ajustes']].map(([k,l])=>`<button data-tab="${k}" class="${tab===k?'on':''}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${IC[k]}"/></svg><br>${l}</button>`).join('');
+ $('fab').hidden=!all('acc').length;
  const accs=all('acc'),movs=all('mov').sort((a,b)=>b.date.localeCompare(a.date)||b.at-a.at);let h='';
  if(tab==='home'){
-  h='<h1>Mis cuentas</h1>'+alerts()+(col?'':'<p><small>Sin sincronización: los datos solo quedan en este equipo.</small></p>');
+  h='<h1>Smart Wallet</h1>'+hero()+alerts()+(col?'':'<p><small>Sin sincronización: los datos solo quedan en este equipo.</small></p>');
   for(const [inv,title] of [[false,'Dinero disponible'],[true,'Inversiones']]){
    const list=accs.filter(a=>!!a.inv===inv);const tot={};list.forEach(a=>tot[a.cur]=(tot[a.cur]||0)+bal(a));
    h+=`<h2>${title}</h2><p><small>${Object.entries(tot).map(([c,v])=>money(v,c)).join(' y ')||(inv?'Crea una cuenta de tipo inversión.':'Crea tu primera cuenta.')}</small></p><div class="g">`+list.map(a=>`<button class="card" data-acc="${a.id}" style="border-top-color:${esc(a.color)}">${esc(a.name)}<b>${money(bal(a),a.cur)}</b></button>`).join('')+'</div>'}
@@ -79,7 +85,7 @@ const valid=i=>i&&/^[\w-]+$/.test(i.id)&&(i.t==='acc'?i.cur in CUR&&Number.isFin
 document.onchange=async e=>{if(e.target.id!=='up'||!e.target.files[0])return;
  try{const list=JSON.parse(await e.target.files[0].text()).items;if(!Array.isArray(list)||!list.length||!list.every(valid))throw 0;
   let n=0;for(const i of list)if(await save(i))n++;info='Se restauraron '+n+' de '+list.length+' registros.'}
- catch(x){info='Ese archivo no es una copia válida de Mis cuentas.'}draw()};
+ catch(x){info='Ese archivo no es una copia válida de Smart Wallet.'}draw()};
 const field=(l,el)=>`<label>${l}${el}</label>`,opts=a=>a.map(([v,l])=>`<option value="${esc(v)}">${esc(l)}</option>`).join('');
 const sel=(n,a)=>`<select name="${n}">${opts(a)}</select>`,inp=(n,extra='')=>`<input name="${n}" ${extra}>`;
 const num=n=>inp(n,'inputmode="decimal" placeholder="0.00"');
@@ -108,8 +114,9 @@ document.onclick=async e=>{const b=e.target.closest('button');if(!b)return;const
  else if(s.edit)openForm('loan',s.edit);
  else if(s.lim){$('d').close();openForm('lim',s.lim)}else if(s.pay)openForm('pay',s.pay);
  else if('ics' in s)ics();
+ else if('quick' in s){$('f').innerHTML='<h2>¿Qué quieres registrar?</h2><p class="g"><button type="button" class="p" data-form="in">+ Ingreso</button><button type="button" class="p" data-form="out">− Gasto</button><button type="button" data-form="tr">Transferir</button><button type="button" data-close>Cancelar</button></p>';$('d').showModal()}
  else if('eye' in s){hide=!hide;try{localStorage.setItem('ocultar',hide?'1':'0')}catch(x){}draw()}
- else if('backup' in s){try{await dl.save({filename:'mis-cuentas-'+day(new Date())+'.json',data:JSON.stringify({items})});info='Copia generada.'}catch(x){info='No se descargó la copia.'}draw()}
+ else if('backup' in s){try{await dl.save({filename:'smart-wallet-'+day(new Date())+'.json',data:JSON.stringify({items})});info='Copia generada.'}catch(x){info='No se descargó la copia.'}draw()}
  else if('close' in s)$('d').close();
  else if(s.tab){tab=s.tab;draw()}else if(s.per){per=s.per;draw()}else if(s.form)openForm(s.form,s.k);
  else if(s.acc){const a=get(s.acc);$('f').innerHTML=`<h2>${esc(a.name)}</h2><b>${money(bal(a),a.cur)}</b>`+(all('mov').filter(m=>(m.acc===a.id&&(!m.loan||m.pay))||m.to===a.id).sort((x,y)=>y.date.localeCompare(x.date)).slice(0,30).map(m=>movRow(m).replace(/<button.*?<\/button>/,'')).join('')||'<p>Sin movimientos.</p>')+`<p><button type="button" data-close>Cerrar</button> <button type="button" data-lim="${a.id}">Alertas de saldo</button> ${trash(a.id)}</p>`;mode='';$('d').showModal()}
@@ -214,7 +221,7 @@ let seeded=false;
 dl={async save({filename,data}){const u=URL.createObjectURL(new Blob([data])),l=document.createElement('a');l.href=u;l.download=filename;l.click();setTimeout(()=>URL.revokeObjectURL(u),1e4)}};
 if(firebaseConfig.apiKey.startsWith('PEGA'))$('v').textContent='Falta pegar tu configuración en firebase-config.js';
 else{firebase.initializeApp(firebaseConfig);const auth=firebase.auth();
- auth.onAuthStateChanged(u=>{if(!u){$('v').innerHTML='<h1>Mis cuentas</h1><p><button class="p" id="login">Entrar con Google</button></p><p class="out" id="le"></p>';
+ auth.onAuthStateChanged(u=>{if(!u){$('v').innerHTML='<img src="sw-192.png" width="96" height="96" alt=""><h1>Smart Wallet</h1><p><button class="p" id="login">Entrar con Google</button></p><p class="out" id="le"></p>';
    $('login').onclick=()=>auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(e=>$('le').textContent='No se pudo entrar: '+e.code);return}
   col=firebase.firestore().collection('users/'+u.uid+'/items');
   col.onSnapshot({includeMetadataChanges:true},q=>{items=q.docs.map(d=>({...d.data(),id:d.id}));if(q.metadata.fromCache&&!items.length)return;ready=true;draw();if(!items.length&&!seeded){seeded=true;seed()}},()=>{$('v').textContent='No se pudieron cargar tus datos. Revisa las reglas de Firestore.'})})}
