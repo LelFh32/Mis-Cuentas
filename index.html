@@ -72,7 +72,7 @@ let sumAcc='';
 const accPicker=()=>`<small>Ver cuenta</small><details class="dd"><summary>${esc(get(sumAcc)?.name||'Todas las cuentas')}</summary>${[['','Todas las cuentas'],...all('acc').map(a=>[a.id,a.name])].map(([v,n])=>`<button data-pick="${v}" class="${v===sumAcc?'on':''}">${esc(n)}</button>`).join('')}</details>`;
 const timesOf=x=>String(x?.times||get('cfg')?.times||'09:00').split(',').filter(Boolean);
 const chips=l=>l.map(t=>`<button type="button" data-trm="${esc(t)}" aria-label="Quitar ${esc(t)}">${esc(t)} ✕</button>`).join(' ')||'<small>Sin horas propias</small>';
-const timeField=x=>{const l=timesOf(x);return `<div class="tp">Horas de aviso<input type="hidden" name="times" value="${esc(l.join(','))}"><p class="chips">${chips(l)}</p>${field('Agregar otra hora','<input type="time" class="nt">')}</div>`};
+const timeField=x=>{const l=timesOf(x);return `<label><input type="checkbox" name="mute" style="width:auto" ${x?.mute?'checked':''}> Desactivar avisos</label><div class="tp">Horas de aviso<input type="hidden" name="times" value="${esc(l.join(','))}"><p class="chips">${chips(l)}</p>${field('Agregar otra hora','<input type="time" class="nt">')}</div>`};
 function setTimes(box,fn){const h=box.querySelector('[name=times]'),l=fn(h.value.split(',').filter(Boolean)).sort();h.value=l.join(',');box.querySelector('.chips').innerHTML=chips(l)}
 document.addEventListener('change',e=>{const t=e.target;if(!t.classList.contains('nt')||!t.value)return;const v=t.value;t.value='';setTimes(t.closest('.tp'),l=>l.includes(v)||l.length>=8?l:[...l,v])});
 function accSummary(a,from,to){const l=all('mov').filter(m=>((m.acc===a.id&&(!m.loan||m.pay))||m.to===a.id)&&m.date>=from&&m.date<=to).sort((x,y)=>y.date.localeCompare(x.date)||y.at-x.at);
@@ -84,14 +84,14 @@ async function copy(ref,btn){const [id,k]=ref.split('|'),v=get(id)[k].replace(/[
  try{await navigator.clipboard.writeText(v)}catch(e){const t=document.createElement('textarea');t.value=v;$('f').appendChild(t);t.select();ok=document.execCommand('copy');t.remove()}
  btn.innerHTML=ok?IOK:'Error';setTimeout(()=>btn.innerHTML=ICOPY,1500)}
 const typeFields=a=>NUMS.map(([k,l])=>field(l+' (opcional)',inp(k,'inputmode="numeric" maxlength="34" autocomplete="off"'))).join('')+field('Tipo de cuenta',sel('type',TYPES))+field('TREA anual % (ahorro o plazo fijo)',num('rate'))+field('Inicio del plazo (solo plazo fijo)',inp('start','type="date"'))+field('Plazo en días (solo plazo fijo)',inp('term','type="number" min="1" max="3650"'))+field('Días de aviso (solo plazo fijo)',inp('days',`value="${esc(a?.days??'3,1,0')}"`))+timeField(a);
-const typeData=x=>({days:x.days??'3,1,0',times:x.times||'',acnum:(x.acnum||'').trim(),cci:(x.cci||'').trim(),type:x.type,inv:x.type==='inv',rate:Math.max(0,Number(String(x.rate).replace(',','.'))||0),start:x.start||'',term:Number(x.term)||0});
+const typeData=x=>({mute:!!x.mute,days:x.days??'3,1,0',times:x.times||'',acnum:(x.acnum||'').trim(),cci:(x.cci||'').trim(),type:x.type,inv:x.type==='inv',rate:Math.max(0,Number(String(x.rate).replace(',','.'))||0),start:x.start||'',term:Number(x.term)||0});
 function openAcc(id){const a=get(id);$('f').innerHTML='<h2>Editar cuenta</h2>'+field('Nombre',inp('name','required maxlength="30"'))+field('Color',inp('color','type="color"'))+typeFields(a)+'<button class="p">Guardar</button> <button type="button" data-close>Cancelar</button>';
  const v={acnum:a.acnum||'',cci:a.cci||'',name:a.name,color:a.color,type:typeOf(a),rate:a.rate||'',start:a.start||'',term:a.term||''};for(const k in v)$('f').elements[k].value=v[k];$('d').showModal()}
 const LN=()=>window.Capacitor?.isNativePlatform()?window.Capacitor.Plugins.LocalNotifications:null;
 const times=()=>String(get('cfg')?.times||'09:00').split(',').filter(Boolean);
 let ntMsg='',queue=Promise.resolve();
 function reminders(){const out=[],now=Date.now();
- const add=(date,dl3,x,title,body)=>{for(const n of dl3)for(const t of timesOf(x)){const at=new Date(date+'T'+t);at.setDate(at.getDate()-n);if(at>now)out.push({title,body:body+(n?', en '+n+' días':', hoy'),at})}};
+ const add=(date,dl3,x,title,body)=>{if(x.mute)return;for(const n of dl3)for(const t of timesOf(x)){const at=new Date(date+'T'+t);at.setDate(at.getDate()-n);if(at>now)out.push({title,body:body+(n?', en '+n+' días':', hoy'),at})}};
  for(const l of all('loan'))for(const x of plan(l).due)add(x.date,days(l),l,(l.dir==='owe'?'Pagar: ':'Cobrar: ')+l.name,money(x.amt,l.cur));
  for(const c of all('sch'))for(let k=1;k<=3;k++){const ym=shift(c.last,k),[y,m]=ym.split('-').map(Number);add(ym+'-'+String(Math.min(c.dom,new Date(y,m,0).getDate())).padStart(2,'0'),days({days:c.days??'3,1,0'}),c,(c.k==='out'?'Pagar: ':'Cobrar: ')+c.name,money(c.amt,c.cur))}
  for(const a of all('acc'))if(typeOf(a)==='pla'&&a.start&&a.term>0)add(addDays(a.start,a.term),days({days:a.days??'3,1,0'}),a,'Vence tu plazo fijo',a.name);
@@ -206,7 +206,7 @@ function alerts(){const out=[];
  return out.map(t=>`<div class="r out" role="status">⚠ ${t}</div>`).join('')}
 function loansView(){let h='<h1>Préstamos</h1><p><button class="p" data-form="loan">+ Nuevo préstamo</button></p>';
  for(const [dir,title] of [['owe','Yo debo'],['lend','Me deben']]){h+=`<h2>${title}</h2>`+(all('loan').filter(l=>l.dir===dir).map(l=>{const p=plan(l),x=p.due[0];
-  return `<div class="card" style="border-top-color:var(--${dir==='owe'?'out':'in'});margin-bottom:10px">${esc(l.name)}<b>${money(p.left,l.cur)}</b><small>Cuota ${money(p.C,l.cur)}, total ${money(p.total,l.cur)}, interés ${money(p.total-l.principal,l.cur)}<br>${x?'Próxima: '+x.date+' ('+money(x.amt,l.cur)+')':'Pagado'}<br>${days(l).length?'Avisos: '+days(l).join(', ')+' días antes':'Sin avisos'}</small>
+  return `<div class="card" style="border-top-color:var(--${dir==='owe'?'out':'in'});margin-bottom:10px">${esc(l.name)}<b>${money(p.left,l.cur)}</b><small>Cuota ${money(p.C,l.cur)}, total ${money(p.total,l.cur)}, interés ${money(p.total-l.principal,l.cur)}<br>${x?'Próxima: '+x.date+' ('+money(x.amt,l.cur)+')':'Pagado'}<br>${!l.mute&&days(l).length?'Avisos: '+days(l).join(', ')+' días antes':'Sin avisos'}</small>
   <details><summary>Cronograma pendiente</summary>${p.due.map(y=>`<div class="r">${y.k+1}. ${y.date}<span>${money(y.amt,l.cur)}</span></div>`).join('')}</details><p>${x?`<button data-pay="${l.id}">Registrar ${dir==='owe'?'pago':'cobro'}</button> `:''}<button data-edit="${l.id}">Editar</button> ${trash(l.id)}</p></div>`}).join('')||'<small>Nada por ahora.</small>')}
  return h+`<h2>Recordatorios</h2><p><small>Los días de aviso se cambian en cada préstamo, con Editar.</small></p><p>${dl?'<button data-ics>Enviar a mi calendario</button>':''}</p><p role="status">${esc(info)}</p>`}
 const accOpts=cur=>[['','No mover ninguna cuenta'],...all('acc').filter(a=>a.cur===cur).map(a=>[a.id,a.name])];
@@ -236,15 +236,15 @@ async function submitX(x,err){const done=()=>$('d').close();
  if(dl2.some(v=>!Number.isInteger(v)||v<0||v>60))return err('Los días de aviso van del 0 al 60, separados por comas.');
  const linked=old?all('mov').filter(m=>m.loan===old.id):[];
  if(linked.length&&x.cur!==old.cur)return err('Este préstamo ya tiene movimientos: no se puede cambiar la moneda.');
- const l={...old,id:old?old.id:'l'+Date.now().toString(36),days:dl2.join(','),times:x.times,closed:!!x.closed,t:'loan',dir:x.dir,name:x.name,cur:x.cur,principal,n,rate,rt:x.rt,freq:x.freq,first:x.first};done();
+ const l={...old,id:old?old.id:'l'+Date.now().toString(36),days:dl2.join(','),times:x.times,mute:!!x.mute,closed:!!x.closed,t:'loan',dir:x.dir,name:x.name,cur:x.cur,principal,n,rate,rt:x.rt,freq:x.freq,first:x.first};done();
  if(!await save(l))return;
  for(const m of linked)await save({...m,cat:'',k:(l.dir==='owe')===!!m.pay?'lout':'lin',note:l.name,amt:m.pay?m.amt:principal});
  if(!old&&x.acc)await mov(l,l.dir==='owe'?'lin':'lout',principal,x.acc,day(new Date()),false)}
 async function ics(){const out=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Mis cuentas//ES'],clean=t=>String(t).replace(/[\\;,\r\n]/g,' '),stamp=new Date().toISOString().replace(/[-:]|\.\d+/g,'');
- for(const l of all('loan'))for(const x of plan(l).due.filter(x=>diff(x.date)>=0)){const t=(l.dir==='owe'?'Pagar ':'Cobrar ')+clean(l.name),d=x.date.replace(/-/g,'');
+ for(const l of all('loan').filter(l=>!l.mute))for(const x of plan(l).due.filter(x=>diff(x.date)>=0)){const t=(l.dir==='owe'?'Pagar ':'Cobrar ')+clean(l.name),d=x.date.replace(/-/g,'');
   out.push('BEGIN:VEVENT','UID:'+l.id+'-'+x.k+'@miscuentas','DTSTAMP:'+stamp,'DTSTART:'+d+'T090000','DURATION:PT30M','SUMMARY:'+t,'DESCRIPTION:Cuota '+(x.k+1)+': '+CUR[l.cur]+' '+(x.amt/100).toFixed(2));
   for(const n of days(l))out.push('BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+t,'TRIGGER:'+(n?'-P'+n+'D':'PT0S'),'END:VALARM');out.push('END:VEVENT')}
- for(const s of all('sch')){const t=(s.k==='out'?'Pagar ':'Cobrar ')+clean(s.name),dom=s.dom;out.push('BEGIN:VEVENT','UID:'+s.id+'@miscuentas','DTSTAMP:'+stamp,'DTSTART:'+dueOf(s).replace(/-/g,'')+'T090000','DURATION:PT30M','RRULE:FREQ=MONTHLY;'+(dom>28?'BYMONTHDAY='+[28,29,30,31].filter(n=>n<=dom)+';BYSETPOS=-1':'BYMONTHDAY='+dom),'SUMMARY:'+t);for(const n of [3,1,0])out.push('BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+t,'TRIGGER:'+(n?'-P'+n+'D':'PT0S'),'END:VALARM');out.push('END:VEVENT')}
+ for(const s of all('sch').filter(s=>!s.mute)){const t=(s.k==='out'?'Pagar ':'Cobrar ')+clean(s.name),dom=s.dom;out.push('BEGIN:VEVENT','UID:'+s.id+'@miscuentas','DTSTAMP:'+stamp,'DTSTART:'+dueOf(s).replace(/-/g,'')+'T090000','DURATION:PT30M','RRULE:FREQ=MONTHLY;'+(dom>28?'BYMONTHDAY='+[28,29,30,31].filter(n=>n<=dom)+';BYSETPOS=-1':'BYMONTHDAY='+dom),'SUMMARY:'+t);for(const n of [3,1,0])out.push('BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+t,'TRIGGER:'+(n?'-P'+n+'D':'PT0S'),'END:VALARM');out.push('END:VEVENT')}
  if(out.length<4){info='No hay cuotas futuras.'}else try{await dl.save({filename:'recordatorios.ics',data:out.concat('END:VCALENDAR').join('\r\n')});info='Archivo generado. Ábrelo con tu calendario.'}catch(e){info='No se descargó el archivo.'}draw()}
 const hourly=j=>(j.pay+j.bonus)/(j.dw*52/12*j.hd);
 function work(c){const j=get('job'),min=Math.round(Math.abs(c)/hourly(j)*60),h=Math.floor(min/60);return (h?h+' h ':'')+min%60+' min ('+(min/60/j.hd).toLocaleString('es-PE',{maximumFractionDigits:1})+' días)'}
@@ -283,7 +283,7 @@ async function submitP(x,err,done){const o=kind?get(kind):null,base=t=>({...o,id
  if(mode==='bud'){const amt=cents(x.amt);if(!(amt>0)||!x.cat)return bad();done();return save({...base('bud'),cat:x.cat,cur:x.cur,amt})}
  if(mode==='goal'){const target=cents(x.target),saved=x.saved.trim()?cents(x.saved):0;if(!(target>0)||!(saved>=0))return bad();done();return save({...base('goal'),name:x.name,cur:x.cur,target,saved,date:x.date})}
  if(mode==='add'){const n=cents(x.amt);if(!n)return bad();done();return save({...o,saved:Math.max(0,o.saved+n)})}
- if(mode==='sch'){const amt=cents(x.amt),dom=Number(x.dom),now=day(new Date()),ym=now.slice(0,7);if(!(amt>0)||!Number.isInteger(dom)||dom<1||dom>31)return bad();done();return save({...base('sch'),days:x.days,times:x.times,name:x.name,k:x.k,cur:x.cur,amt,dom,cat:x.cat,last:o?o.last:dom<Number(now.slice(8))?ym:shift(ym,-1)})}
+ if(mode==='sch'){const amt=cents(x.amt),dom=Number(x.dom),now=day(new Date()),ym=now.slice(0,7);if(!(amt>0)||!Number.isInteger(dom)||dom<1||dom>31)return bad();done();return save({...base('sch'),mute:!!x.mute,days:x.days,times:x.times,name:x.name,k:x.k,cur:x.cur,amt,dom,cat:x.cat,last:o?o.last:dom<Number(now.slice(8))?ym:shift(ym,-1)})}
  const amt=cents(x.amt);if(!(amt>0)||!x.acc)return err('Elige una cuenta y un monto.');done();
  if(await save({t:'mov',k:o.k,amt,acc:x.acc,date:x.date,cat:o.cat,note:o.name,at:Date.now()}))await save({...o,last:shift(o.last,1)})}
 async function seed(){const c={in:['Sueldo','Servicio','Bono','Regalo'],out:['Luz','Agua','Internet','Restaurante','Cocina','Comida rápida','Tienda']};
