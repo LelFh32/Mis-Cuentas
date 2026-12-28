@@ -61,10 +61,15 @@ const locked=a=>typeOf(a)==='pla'&&a.start&&a.term>0&&day(new Date())<addDays(a.
 function yieldInfo(a){const t=typeOf(a),r=(a.rate||0)/100,b=bal(a),gain=d=>Math.round(b*(Math.pow(1+r,d/360)-1));
  if(t==='pla'){if(!a.start||!(a.term>0))return '<small>Completa fecha y plazo en Editar</small>';const end=addDays(a.start,a.term),left=Math.max(0,diff(end));return `<small>${left?'Faltan '+left+' días':'Plazo cumplido'} (${end})<br>Al vencer: ${money(b+gain(a.term),a.cur)}</small>`}
  return (t==='aho'||t==='fon')&&r?`<small>Interés estimado: ${money(gain(30),a.cur)} al mes</small>`:''}
-const typeFields=()=>field('Tipo de cuenta',sel('type',TYPES))+field('TREA anual % (ahorro o plazo fijo)',num('rate'))+field('Inicio del plazo (solo plazo fijo)',inp('start','type="date"'))+field('Plazo en días (solo plazo fijo)',inp('term','type="number" min="1" max="3650"'));
-const typeData=x=>({type:x.type,inv:x.type==='inv',rate:Math.max(0,Number(String(x.rate).replace(',','.'))||0),start:x.start||'',term:Number(x.term)||0});
+const NUMS=[['acnum','Número de cuenta'],['cci','CCI (interbancaria)']];
+const nums=a=>NUMS.filter(([k])=>a[k]).map(([k,l])=>`<div class="r"><div><small>${l}</small><br>${hide?'•••• '+esc(a[k].slice(-4)):esc(a[k])}</div><button type="button" data-copy="${a.id}|${k}">Copiar</button></div>`).join('');
+async function copy(ref,btn){const [id,k]=ref.split('|'),v=get(id)[k].replace(/[\s-]/g,'');let ok=true;
+ try{await navigator.clipboard.writeText(v)}catch(e){const t=document.createElement('textarea');t.value=v;$('f').appendChild(t);t.select();ok=document.execCommand('copy');t.remove()}
+ btn.textContent=ok?'Copiado ✓':'No se pudo copiar'}
+const typeFields=()=>NUMS.map(([k,l])=>field(l+' (opcional)',inp(k,'inputmode="numeric" maxlength="34" autocomplete="off"'))).join('')+field('Tipo de cuenta',sel('type',TYPES))+field('TREA anual % (ahorro o plazo fijo)',num('rate'))+field('Inicio del plazo (solo plazo fijo)',inp('start','type="date"'))+field('Plazo en días (solo plazo fijo)',inp('term','type="number" min="1" max="3650"'));
+const typeData=x=>({acnum:(x.acnum||'').trim(),cci:(x.cci||'').trim(),type:x.type,inv:x.type==='inv',rate:Math.max(0,Number(String(x.rate).replace(',','.'))||0),start:x.start||'',term:Number(x.term)||0});
 function openAcc(id){const a=get(id);$('f').innerHTML='<h2>Editar cuenta</h2>'+field('Nombre',inp('name','required maxlength="30"'))+field('Color',inp('color','type="color"'))+typeFields()+'<button class="p">Guardar</button> <button type="button" data-close>Cancelar</button>';
- const v={name:a.name,color:a.color,type:typeOf(a),rate:a.rate||'',start:a.start||'',term:a.term||''};for(const k in v)$('f').elements[k].value=v[k];$('d').showModal()}
+ const v={acnum:a.acnum||'',cci:a.cci||'',name:a.name,color:a.color,type:typeOf(a),rate:a.rate||'',start:a.start||'',term:a.term||''};for(const k in v)$('f').elements[k].value=v[k];$('d').showModal()}
 const LN=()=>window.Capacitor?.isNativePlatform()?window.Capacitor.Plugins.LocalNotifications:null;
 const times=()=>String(get('cfg')?.times||'09:00').split(',').filter(Boolean);
 let ntMsg='',queue=Promise.resolve();
@@ -156,13 +161,14 @@ document.onclick=async e=>{const b=e.target.closest('button');if(!b)return;const
  else if(s.edit)openForm('loan',s.edit);
  else if(s.lim){$('d').close();openForm('lim',s.lim)}else if(s.pay)openForm('pay',s.pay);
  else if('ics' in s)ics();
+ else if(s.copy)copy(s.copy,b);
  else if(s.nt)notifAction(s.nt);
  else if('quick' in s){$('f').innerHTML='<h2>¿Qué quieres registrar?</h2><p class="g"><button type="button" class="p" data-form="in">+ Ingreso</button><button type="button" class="p" data-form="out">− Gasto</button><button type="button" data-form="tr">Transferir</button><button type="button" data-close>Cancelar</button></p>';$('d').showModal()}
  else if('eye' in s){hide=!hide;try{localStorage.setItem('ocultar',hide?'1':'0')}catch(x){}draw()}
  else if('backup' in s){try{await dl.save({filename:'smart-wallet-'+day(new Date())+'.json',data:JSON.stringify({items})});info='Copia generada.'}catch(x){info='No se descargó la copia.'}draw()}
  else if('close' in s)$('d').close();
  else if(s.tab){tab=s.tab;draw()}else if(s.per){per=s.per;draw()}else if(s.form)openForm(s.form,s.k);
- else if(s.acc){const a=get(s.acc);$('f').innerHTML=`<h2>${esc(a.name)}</h2><b>${money(bal(a),a.cur)}</b>`+(all('mov').filter(m=>(m.acc===a.id&&(!m.loan||m.pay))||m.to===a.id).sort((x,y)=>y.date.localeCompare(x.date)).slice(0,30).map(m=>movRow(m).replace(/<button.*?<\/button>/,'')).join('')||'<p>Sin movimientos.</p>')+`<p><button type="button" data-close>Cerrar</button> <button type="button" data-edacc="${a.id}">Editar cuenta</button> <button type="button" data-lim="${a.id}">Alertas de saldo</button> ${trash(a.id)}</p>`;mode='';$('d').showModal()}
+ else if(s.acc){const a=get(s.acc);$('f').innerHTML=`<h2>${esc(a.name)}</h2><b>${money(bal(a),a.cur)}</b>${nums(a)}`+(all('mov').filter(m=>(m.acc===a.id&&(!m.loan||m.pay))||m.to===a.id).sort((x,y)=>y.date.localeCompare(x.date)).slice(0,30).map(m=>movRow(m).replace(/<button.*?<\/button>/,'')).join('')||'<p>Sin movimientos.</p>')+`<p><button type="button" data-close>Cerrar</button> <button type="button" data-edacc="${a.id}">Editar cuenta</button> <button type="button" data-lim="${a.id}">Alertas de saldo</button> ${trash(a.id)}</p>`;mode='';$('d').showModal()}
  else if(s.del){if(armed!==s.del){armed=s.del;b.textContent='¿Borrar?';return}armed='';const o=get(s.del);$('d').close();
   if(o.t==='acc')for(const m of all('mov').filter(m=>m.acc===o.id||m.to===o.id))await(m.loan?save({...m,acc:''}):del(m.id));
   await del(o.id)}};
