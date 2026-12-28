@@ -95,12 +95,12 @@ function reminders(){const out=[],now=Date.now();
  for(const l of all('loan'))for(const x of plan(l).due)add(x.date,days(l),l,(l.dir==='owe'?'Pagar: ':'Cobrar: ')+l.name,money(x.amt,l.cur));
  for(const c of all('sch'))for(let k=1;k<=3;k++){const ym=shift(c.last,k),[y,m]=ym.split('-').map(Number);add(ym+'-'+String(Math.min(c.dom,new Date(y,m,0).getDate())).padStart(2,'0'),days({days:c.days??'3,1,0'}),c,(c.k==='out'?'Pagar: ':'Cobrar: ')+c.name,money(c.amt,c.cur))}
  for(const a of all('acc'))if(typeOf(a)==='pla'&&a.start&&a.term>0)add(addDays(a.start,a.term),days({days:a.days??'3,1,0'}),a,'Vence tu plazo fijo',a.name);
- return out.sort((a,b)=>a.at-b.at).slice(0,200).map((r,i)=>({id:i+1,channelId:'avisos',title:r.title,body:r.body,schedule:{at:r.at,allowWhileIdle:true}}))}
+ return out.sort((a,b)=>a.at-b.at).slice(0,200).map((r,i)=>({id:i+1,channelId:'avisos',smallIcon:'ic_stat_sw',largeIcon:'sw_large',iconColor:'#f0233f',title:r.title,body:r.body,schedule:{at:r.at,allowWhileIdle:true}}))}
 const channel=n=>n.createChannel({id:'avisos',name:'Avisos',importance:5,visibility:0});
 function notify(){const n=LN();if(!n)return;queue=queue.then(async()=>{
  if((await n.checkPermissions()).display!=='granted')return;await channel(n);
  let seen=[];try{seen=JSON.parse(localStorage.getItem('avisados2'))||[]}catch(e){}const cur=[];let id=2000;
- for(const a of all('acc')){id++;const b=bal(a),m=a.min!=null&&b<a.min?'está por debajo del mínimo':a.max!=null&&b>a.max?'superó el máximo':'';if(!m)continue;const key=a.id+m+b;cur.push(key);if(!seen.includes(key))await n.schedule({notifications:[{id,channelId:'avisos',title:a.name,body:'El saldo '+m}]})}
+ for(const a of all('acc')){id++;const b=bal(a),m=a.min!=null&&b<a.min?'está por debajo del mínimo':a.max!=null&&b>a.max?'superó el máximo':'';if(!m)continue;const key=a.id+m+b;cur.push(key);if(!seen.includes(key))await n.schedule({notifications:[{id,channelId:'avisos',smallIcon:'ic_stat_sw',largeIcon:'sw_large',iconColor:'#f0233f',title:a.name,body:'El saldo '+m}]})}
  try{localStorage.setItem('avisados2',JSON.stringify(cur))}catch(e){}
  const old=(await n.getPending()).notifications.filter(x=>x.id<1000);if(old.length)await n.cancel({notifications:old.map(x=>({id:x.id}))});
  const list=reminders();if(list.length)await n.schedule({notifications:list})}).catch(e=>{ntMsg='No se pudieron programar los avisos: '+e.message})}
@@ -111,12 +111,20 @@ async function notifAction(a){const n=LN();
  try{
  if(a==='exact'){await n.changeExactNotificationSetting();return}
  if((await n.requestPermissions()).display!=='granted')ntMsg='Activa las notificaciones de Smart Wallet en los ajustes del celular.';
- else if(a==='test'){await channel(n);await n.schedule({notifications:[{id:3000,channelId:'avisos',title:'Smart Wallet',body:'Tus avisos funcionan',schedule:{at:new Date(Date.now()+6e4),allowWhileIdle:true}}]});ntMsg='Aviso de prueba programado.'}
+ else if(a==='test'){await channel(n);await n.schedule({notifications:[{id:3000,channelId:'avisos',smallIcon:'ic_stat_sw',largeIcon:'sw_large',iconColor:'#f0233f',title:'Smart Wallet',body:'Tus avisos funcionan',schedule:{at:new Date(Date.now()+6e4),allowWhileIdle:true}}]});ntMsg='Aviso de prueba programado.'}
  else{notify();ntMsg='Avisos activados.'}}catch(e){ntMsg='No se pudo: '+e.message}draw()}
+const plug=n=>window.Capacitor?.isNativePlatform()?window.Capacitor.Plugins[n]:null;
+function widget(){const p=plug('Preferences');if(!p)return;const t={};all('acc').filter(free).forEach(a=>t[a.cur]=(t[a.cur]||0)+bal(a));
+ const due=[...all('loan').flatMap(l=>plan(l).due.map(x=>({d:x.date,n:(l.dir==='owe'?'Pagar ':'Cobrar ')+l.name}))),...all('sch').map(c=>({d:dueOf(c),n:(c.k==='out'?'Pagar ':'Cobrar ')+c.name}))].sort((a,b)=>a.d.localeCompare(b.d))[0];
+ p.set({key:'w_saldo',value:Object.entries(t).map(([c,v])=>money(v,c)).join('  ')||'S/ 0.00'});p.set({key:'w_next',value:due?due.n+' · '+due.d.slice(8)+'/'+due.d.slice(5,7):''})}
+let pending='';
+function runPending(){if(!ready||!all('acc').length||!pending)return;const k=pending;pending='';openForm(k)}
+function link(url){const k=String(url||'').replace('smartwallet://','').replace('/','');if(k==='in'||k==='out'){pending=k;runPending()}}
+setTimeout(()=>{const a=plug('App');if(!a)return;a.addListener('appUrlOpen',e=>link(e.url));a.getLaunchUrl().then(r=>{if(r&&!sessionStorage.getItem('abierto')){sessionStorage.setItem('abierto','1');link(r.url)}})});
 function hero(){const t={};all('acc').filter(free).forEach(a=>t[a.cur]=(t[a.cur]||0)+bal(a));return '<div class="hero">Saldo disponible'+(Object.entries(t).map(([c,v])=>`<b>${money(v,c)}</b>`).join('')||'<b>S/ 0.00</b>')+'</div>'}
 function draw(){if(!ready)return;
  $('n').innerHTML=[['home','Cuentas'],['loan','Préstamos'],['plan','Planes'],['time','Tiempo'],['sum','Resumen'],['cats','Ajustes']].map(([k,l])=>`<button data-tab="${k}" class="${tab===k?'on':''}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${IC[k]}"/></svg><br>${l}</button>`).join('');
- $('fab').hidden=!all('acc').length;
+ $('fab').hidden=!all('acc').length;widget();
  const accs=all('acc'),movs=all('mov').sort((a,b)=>b.date.localeCompare(a.date)||b.at-a.at);let h='';
  if(tab==='home'){
   h='<h1>Smart Wallet</h1>'+hero()+alerts()+(col?'':'<p><small>Sin sincronización: los datos solo quedan en este equipo.</small></p>');
@@ -295,5 +303,5 @@ else{firebase.initializeApp(firebaseConfig);const auth=firebase.auth();
  auth.onAuthStateChanged(u=>{if(!u){$('v').innerHTML='<img src="sw-192.png" width="96" height="96" alt=""><h1>Smart Wallet</h1><p><button class="p" id="login">Entrar con Google</button></p><p class="out" id="le"></p>';
    $('login').onclick=async()=>{try{if(window.Capacitor?.isNativePlatform()){const r=await window.Capacitor.Plugins.FirebaseAuthentication.signInWithGoogle({useCredentialManager:false});await auth.signInWithCredential(firebase.auth.GoogleAuthProvider.credential(r.credential.idToken))}else await auth.signInWithPopup(new firebase.auth.GoogleAuthProvider())}catch(e){$('le').textContent='No se pudo entrar: '+(e.code||e.message)}};return}
   col=firebase.firestore().collection('users/'+u.uid+'/items');
-  col.onSnapshot({includeMetadataChanges:true},q=>{items=q.docs.map(d=>({...d.data(),id:d.id}));if(q.metadata.fromCache&&!items.length)return;ready=true;draw();notify();if(!items.length&&!seeded){seeded=true;seed()}},()=>{$('v').textContent='No se pudieron cargar tus datos. Revisa las reglas de Firestore.'})})}
+  col.onSnapshot({includeMetadataChanges:true},q=>{items=q.docs.map(d=>({...d.data(),id:d.id}));if(q.metadata.fromCache&&!items.length)return;ready=true;draw();notify();runPending();if(!items.length&&!seeded){seeded=true;seed()}},()=>{$('v').textContent='No se pudieron cargar tus datos. Revisa las reglas de Firestore.'})})}
 </script></body></html>
