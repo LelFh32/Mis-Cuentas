@@ -65,6 +65,33 @@ const typeFields=()=>field('Tipo de cuenta',sel('type',TYPES))+field('TREA anual
 const typeData=x=>({type:x.type,inv:x.type==='inv',rate:Math.max(0,Number(String(x.rate).replace(',','.'))||0),start:x.start||'',term:Number(x.term)||0});
 function openAcc(id){const a=get(id);$('f').innerHTML='<h2>Editar cuenta</h2>'+field('Nombre',inp('name','required maxlength="30"'))+field('Color',inp('color','type="color"'))+typeFields()+'<button class="p">Guardar</button> <button type="button" data-close>Cancelar</button>';
  const v={name:a.name,color:a.color,type:typeOf(a),rate:a.rate||'',start:a.start||'',term:a.term||''};for(const k in v)$('f').elements[k].value=v[k];$('d').showModal()}
+const LN=()=>window.Capacitor?.isNativePlatform()?window.Capacitor.Plugins.LocalNotifications:null;
+const times=()=>String(get('cfg')?.times||'09:00').split(',').filter(Boolean);
+let ntMsg='',queue=Promise.resolve();
+function reminders(){const out=[],now=Date.now();
+ const add=(date,daysList,title,body)=>{for(const n of daysList)for(const t of times()){const at=new Date(date+'T'+t);at.setDate(at.getDate()-n);if(at>now)out.push({title,body:body+(n?', en '+n+' días':', hoy'),at})}};
+ for(const l of all('loan'))for(const x of plan(l).due)add(x.date,days(l),(l.dir==='owe'?'Pagar: ':'Cobrar: ')+l.name,money(x.amt,l.cur));
+ for(const c of all('sch'))for(let k=1;k<=3;k++){const ym=shift(c.last,k),[y,m]=ym.split('-').map(Number);add(ym+'-'+String(Math.min(c.dom,new Date(y,m,0).getDate())).padStart(2,'0'),[3,1,0],(c.k==='out'?'Pagar: ':'Cobrar: ')+c.name,money(c.amt,c.cur))}
+ for(const a of all('acc'))if(typeOf(a)==='pla'&&a.start&&a.term>0)add(addDays(a.start,a.term),days(),'Vence tu plazo fijo',a.name);
+ return out.sort((a,b)=>a.at-b.at).slice(0,200).map((r,i)=>({id:i+1,title:r.title,body:r.body,schedule:{at:r.at,allowWhileIdle:true}}))}
+function notify(){const n=LN();if(!n)return;queue=queue.then(async()=>{
+ if((await n.checkPermissions()).display!=='granted')return;
+ const old=(await n.getPending()).notifications.filter(x=>x.id<1000);if(old.length)await n.cancel({notifications:old.map(x=>({id:x.id}))});
+ const list=reminders();if(list.length)await n.schedule({notifications:list});
+ let seen=[];try{seen=JSON.parse(localStorage.getItem('avisados'))||[]}catch(e){}const cur=[];let id=2000;
+ for(const a of all('acc')){const b=bal(a),m=a.min!=null&&b<a.min?'está por debajo del mínimo':a.max!=null&&b>a.max?'superó el máximo':'';id++;if(!m)continue;cur.push(a.id+m);if(!seen.includes(a.id+m))await n.schedule({notifications:[{id,title:a.name,body:'El saldo '+m}]})}
+ try{localStorage.setItem('avisados',JSON.stringify(cur))}catch(e){}}).catch(e=>{ntMsg='No se pudieron programar los avisos: '+e.message})}
+function notifView(){const t=times();
+ const list=t.map(h=>`<div class="r">${esc(h)}${t.length>1?`<button data-nt="rm${esc(h)}" aria-label="Quitar ${esc(h)}">✕</button>`:''}</div>`).join('')+field('Nueva hora','<input type="time" id="nh">')+'<p><button data-nt="add">+ Agregar hora</button></p>';
+ return '<h2>Notificaciones</h2><p><small>Horas de aviso (hasta 8)</small></p>'+list+(LN()?'<p><button class="p" data-nt="on">Activar</button> <button data-nt="exact">Permitir hora exacta</button> <button data-nt="test">Probar en 1 minuto</button></p>':'<p><small>Los avisos suenan en la app instalada en tu celular.</small></p>')+'<p role="status">'+esc(ntMsg)+'</p>'}
+async function notifAction(a){const n=LN();
+ if(a==='add'||a.startsWith('rm')){let t=times();if(a==='add'){const v=$('nh').value;if(!v||t.includes(v)||t.length>=8){ntMsg=t.length>=8?'Máximo 8 horas.':'Elige una hora nueva.';return draw()}t.push(v)}else t=t.filter(h=>h!==a.slice(2));
+  ntMsg='';return save({days:'3,1,0',...get('cfg'),id:'cfg',t:'cfg',times:t.sort().join(',')})}
+ try{
+ if(a==='exact'){await n.changeExactNotificationSetting();return}
+ if((await n.requestPermissions()).display!=='granted')ntMsg='Activa las notificaciones de Smart Wallet en los ajustes del celular.';
+ else if(a==='test'){await n.schedule({notifications:[{id:3000,title:'Smart Wallet',body:'Tus avisos funcionan',schedule:{at:new Date(Date.now()+6e4),allowWhileIdle:true}}]});ntMsg='Aviso de prueba programado.'}
+ else{notify();ntMsg='Avisos activados.'}}catch(e){ntMsg='No se pudo: '+e.message}draw()}
 function hero(){const t={};all('acc').filter(free).forEach(a=>t[a.cur]=(t[a.cur]||0)+bal(a));return '<div class="hero">Saldo disponible'+(Object.entries(t).map(([c,v])=>`<b>${money(v,c)}</b>`).join('')||'<b>S/ 0.00</b>')+'</div>'}
 function draw(){if(!ready)return;
  $('n').innerHTML=[['home','Cuentas'],['loan','Préstamos'],['plan','Planes'],['time','Tiempo'],['sum','Resumen'],['cats','Ajustes']].map(([k,l])=>`<button data-tab="${k}" class="${tab===k?'on':''}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${IC[k]}"/></svg><br>${l}</button>`).join('');
@@ -92,6 +119,7 @@ function draw(){if(!ready)return;
  }else if(tab==='loan'){h=loansView();
  }else{h='<h1>Categorías</h1>';
   for(const k of ['in','out'])h+=`<h2>${KIND[k]}s</h2>`+all('cat').filter(c=>c.k===k).map(c=>`<div class="r">${esc(c.name)}${trash(c.id)}</div>`).join('')+`<p><button data-form="cat" data-k="${k}">+ Categoría de ${KIND[k].toLowerCase()}</button></p>`}
+ if(tab==='cats')h+=notifView();
  if(tab==='cats')h+='<p><button onclick="firebase.auth().signOut().then(()=>location.reload())">Cerrar sesión</button></p><h2>Copia de seguridad</h2><p><small>Descárgala cada cierto tiempo y guárdala en un lugar seguro.</small></p>'+(dl?'<p><button class="p" data-backup>Descargar copia</button></p>':'<p><small>La descarga no está disponible en esta vista.</small></p>')+'<label>Restaurar desde una copia<input type="file" id="up" accept=".json,application/json"></label><p role="status">'+esc(info)+'</p>';
  $('v').innerHTML=(tab==='cats'?'':`<button data-eye class="eye" aria-pressed="${hide}" aria-label="${hide?'Mostrar montos':'Ocultar montos'}" title="${hide?'Mostrar montos':'Ocultar montos'}"><svg viewBox="0 0 24 24" aria-hidden="true">${hide?'<path d="M3 10c2.5 3.3 5.5 5 9 5s6.500-1.700 9-5M5 12.500 3.500 15M9.500 14.800 9 17.700M14.500 14.800 15 17.700M19 12.500 20.500 15"/>':'<path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle cx="12" cy="12" r="3"/>'}</svg></button>`)+h}
 const valid=i=>i&&/^[\w-]+$/.test(i.id)&&(i.t==='acc'?i.cur in CUR&&Number.isFinite(i.init):i.t==='bud'||i.t==='goal'?i.cur in CUR&&Number.isFinite(i.t==='bud'?i.amt:i.target):i.t==='sch'?i.cur in CUR&&Number.isFinite(i.amt)&&/^\d{4}-\d\d$/.test(i.last):i.t==='job'?[i.pay,i.bonus,i.dw,i.hd].every(Number.isFinite):i.t==='cfg'?typeof i.days==='string':i.t==='loan'?i.cur in CUR&&[i.principal,i.n,i.rate].every(Number.isFinite)&&i.n>0&&i.n<=600&&/^\d{4}-\d\d-\d\d$/.test(i.first):i.t==='cat'?i.k==='in'||i.k==='out':i.t==='mov'&&i.k in KIND&&Number.isFinite(i.amt)&&typeof i.date==='string'&&(i.k!=='tr'||Number.isFinite(i.got)));
@@ -128,6 +156,7 @@ document.onclick=async e=>{const b=e.target.closest('button');if(!b)return;const
  else if(s.edit)openForm('loan',s.edit);
  else if(s.lim){$('d').close();openForm('lim',s.lim)}else if(s.pay)openForm('pay',s.pay);
  else if('ics' in s)ics();
+ else if(s.nt)notifAction(s.nt);
  else if('quick' in s){$('f').innerHTML='<h2>¿Qué quieres registrar?</h2><p class="g"><button type="button" class="p" data-form="in">+ Ingreso</button><button type="button" class="p" data-form="out">− Gasto</button><button type="button" data-form="tr">Transferir</button><button type="button" data-close>Cancelar</button></p>';$('d').showModal()}
  else if('eye' in s){hide=!hide;try{localStorage.setItem('ocultar',hide?'1':'0')}catch(x){}draw()}
  else if('backup' in s){try{await dl.save({filename:'smart-wallet-'+day(new Date())+'.json',data:JSON.stringify({items})});info='Copia generada.'}catch(x){info='No se descargó la copia.'}draw()}
@@ -239,5 +268,5 @@ else{firebase.initializeApp(firebaseConfig);const auth=firebase.auth();
  auth.onAuthStateChanged(u=>{if(!u){$('v').innerHTML='<img src="sw-192.png" width="96" height="96" alt=""><h1>Smart Wallet</h1><p><button class="p" id="login">Entrar con Google</button></p><p class="out" id="le"></p>';
    $('login').onclick=async()=>{try{if(window.Capacitor?.isNativePlatform()){const r=await window.Capacitor.Plugins.FirebaseAuthentication.signInWithGoogle({useCredentialManager:false});await auth.signInWithCredential(firebase.auth.GoogleAuthProvider.credential(r.credential.idToken))}else await auth.signInWithPopup(new firebase.auth.GoogleAuthProvider())}catch(e){$('le').textContent='No se pudo entrar: '+(e.code||e.message)}};return}
   col=firebase.firestore().collection('users/'+u.uid+'/items');
-  col.onSnapshot({includeMetadataChanges:true},q=>{items=q.docs.map(d=>({...d.data(),id:d.id}));if(q.metadata.fromCache&&!items.length)return;ready=true;draw();if(!items.length&&!seeded){seeded=true;seed()}},()=>{$('v').textContent='No se pudieron cargar tus datos. Revisa las reglas de Firestore.'})})}
+  col.onSnapshot({includeMetadataChanges:true},q=>{items=q.docs.map(d=>({...d.data(),id:d.id}));if(q.metadata.fromCache&&!items.length)return;ready=true;draw();notify();if(!items.length&&!seeded){seeded=true;seed()}},()=>{$('v').textContent='No se pudieron cargar tus datos. Revisa las reglas de Firestore.'})})}
 </script></body></html>
