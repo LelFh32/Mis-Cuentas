@@ -123,7 +123,11 @@ function quickAlert(id){const a=get(id);if(!a||!SW.alert)return;const b=bal(a),m
 function widgetData(){const t={};all('acc').filter(free).forEach(a=>t[a.cur]=(t[a.cur]||0)+bal(a));
  const due=[...all('loan').flatMap(l=>plan(l).due.map(x=>({d:x.date,n:(l.dir==='owe'?'Pagar ':'Cobrar ')+l.name}))),...all('sch').map(c=>({d:dueOf(c),n:(c.k==='out'?'Pagar ':'Cobrar ')+c.name}))].sort((a,b)=>a.d.localeCompare(b.d))[0];
  return [Object.entries(t).map(([c,v])=>money(v,c)).join('  ')||'S/ 0.00',due?due.n+' · '+due.d.slice(8)+'/'+due.d.slice(5,7):'']}
-function widget(){const p=plug('Preferences');if(!p)return;const [a,b]=widgetData();p.set({key:'w_saldo',value:a});p.set({key:'w_next',value:b})}
+function rawSaldo(){const h=hide;hide=false;const v=widgetData()[0];hide=h;return v}
+async function syncEye(){const p=plug('Preferences');if(!p)return;const {value}=await p.get({key:'w_hide'});if(value==null)return p.set({key:'w_hide',value:hide?'1':'0'});
+ const h=value==='1';if(h!==hide){hide=h;try{localStorage.setItem('ocultar',value)}catch(e){}draw()}}
+setTimeout(syncEye);document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncEye()});
+function widget(){const p=plug('Preferences');if(!p)return;const [a,b]=widgetData();p.set({key:'w_saldo',value:a});p.set({key:'w_saldo2',value:rawSaldo()});p.set({key:'w_next',value:b})}
 function runPending(){if(!ready||!all('acc').length||!pending)return;const k=pending;pending='';if(k==='ask')$('fab').click();else openForm(k)}
 function link(url){const k=String(url||'').replace('smartwallet://','').replace('/','');if(k==='in'||k==='out'){pending=k;runPending()}}
 setTimeout(()=>{const a=plug('App');if(!a)return;a.addListener('appUrlOpen',e=>link(e.url));a.getLaunchUrl().then(r=>{if(r&&!sessionStorage.getItem('abierto')){sessionStorage.setItem('abierto','1');link(r.url)}})});
@@ -185,7 +189,7 @@ $('f').onsubmit=e=>{e.preventDefault();const x=Object.fromEntries(new FormData(e
   o={t:'mov',k:mode,acc:x.acc,amt,date:x.date,note:x.note,at:Date.now(),cat:x.cat||''};
   if(mode==='adj'){o.amt=amt-bal(a);if(!o.amt)return err('El valor no cambió.')}
   if(mode==='tr'){const b=get(x.to);if(a.id===b.id)return err('Elige dos cuentas distintas.');o.to=b.id;o.got=a.cur===b.cur?amt:cents(x.got);if(!(o.got>0))return err('Indica cuánto llega en la otra moneda.')}}
- $('d').close();if(quick&&window.SW){sending=true;SW.msg('Guardando…');save(o).then(ok=>{if(!ok){SW.msg('No se pudo guardar');return SW.close()}setTimeout(()=>{quickAlert(o.acc);SW.done(...widgetData())},800)})}else save(o)};
+ $('d').close();if(quick&&window.SW){sending=true;SW.msg('Guardando…');save(o).then(ok=>{if(!ok){SW.msg('No se pudo guardar');return SW.close()}setTimeout(()=>{quickAlert(o.acc);SW.raw&&SW.raw(rawSaldo());SW.done(...widgetData())},800)})}else save(o)};
 document.onclick=async e=>{const b=e.target.closest('button');if(!b)return;const s=b.dataset;if(!('del' in s))armed='';
  if(s.edacc){$('d').close();openForm('acced',s.edacc)}
  else if(s.plan)openForm(s.plan,s.id);
@@ -197,7 +201,7 @@ document.onclick=async e=>{const b=e.target.closest('button');if(!b)return;const
  else if(s.copy)copy(s.copy,b);
  else if(s.nt)notifAction(s.nt);
  else if('quick' in s){$('f').innerHTML='<h2>¿Qué quieres registrar?</h2><p class="g"><button type="button" class="p" data-form="in">+ Ingreso</button><button type="button" class="p" data-form="out">− Gasto</button><button type="button" data-form="tr">Transferir</button><button type="button" data-close>Cancelar</button></p>';$('d').showModal()}
- else if('eye' in s){hide=!hide;try{localStorage.setItem('ocultar',hide?'1':'0')}catch(x){}draw()}
+ else if('eye' in s){hide=!hide;try{localStorage.setItem('ocultar',hide?'1':'0')}catch(x){}plug('Preferences')?.set({key:'w_hide',value:hide?'1':'0'});draw()}
  else if('backup' in s){try{await dl.save({filename:'smart-wallet-'+day(new Date())+'.json',data:JSON.stringify({items})});info='Copia generada.'}catch(x){info='No se descargó la copia.'}draw()}
  else if('close' in s)$('d').close();
  else if(s.tab){tab=s.tab;draw()}else if(s.per){per=s.per;draw()}else if(s.form)openForm(s.form,s.k);
@@ -303,7 +307,8 @@ async function submitP(x,err,done){const o=kind?get(kind):null,base=t=>({...o,id
 async function seed(){const c={in:['Sueldo','Servicio','Bono','Regalo'],out:['Luz','Agua','Internet','Restaurante','Cocina','Comida rápida','Tienda']};
  for(const k in c)for(const name of c[k])await save({id:'cat-'+k+'-'+c[k].indexOf(name),t:'cat',k,name})}
 let seeded=false;
-dl={async save({filename,data}){const u=URL.createObjectURL(new Blob([data])),l=document.createElement('a');l.href=u;l.download=filename;l.click();setTimeout(()=>URL.revokeObjectURL(u),1e4)}};
+dl={async save({filename,data}){const fsys=plug('Filesystem'),sh=plug('Share');
+ if(fsys&&sh){const {uri}=await fsys.writeFile({path:filename,data,directory:'CACHE',encoding:'utf8'});await sh.share({title:filename,files:[uri]});return}const u=URL.createObjectURL(new Blob([data])),l=document.createElement('a');l.href=u;l.download=filename;l.click();setTimeout(()=>URL.revokeObjectURL(u),1e4)}};
 if(firebaseConfig.apiKey.startsWith('PEGA'))$('v').textContent='Falta pegar tu configuración en firebase-config.js';
 else{firebase.initializeApp(firebaseConfig);firebase.firestore().enablePersistence({synchronizeTabs:true}).catch(()=>{});if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});const auth=firebase.auth();
  auth.onAuthStateChanged(u=>{if(!u){if(quick&&window.SW){SW.msg('Primero abre Smart Wallet e inicia sesión');SW.close();return}$('v').innerHTML='<img src="sw-192.png" width="96" height="96" alt=""><h1>Smart Wallet</h1><p><button class="p" id="login">Entrar con Google</button></p><p class="out" id="le"></p>';
