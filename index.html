@@ -32,6 +32,7 @@ html:has(dialog[open]),html:has(dialog[open]) body{overflow:hidden}dialog{oversc
 .dd{margin:6px 0 12px;background:var(--s);border:1px solid var(--l);border-radius:14px;overflow:hidden}.dd summary{list-style:none;padding:14px;display:flex;justify-content:space-between;cursor:pointer}.dd summary::-webkit-details-marker{display:none}.dd summary::after{content:'▾';color:var(--a)}.dd[open] summary::after{content:'▴'}
 .dd button{display:block;width:100%;text-align:left;border:0;border-top:1px solid var(--l);border-radius:0;background:transparent;padding:14px}.dd button.on{color:var(--a)}
 html.quick,html.quick body{background:transparent!important}html.quick main,html.quick nav,html.quick #fab{display:none!important}
+.ddl{max-height:240px;overflow-y:auto;overscroll-behavior:contain}
 </style></head><body>
 <main id="v">Cargando tus cuentas…</main>
 <nav id="n"></nav><button id="fab" class="p" data-quick aria-label="Registrar movimiento" hidden>+</button><dialog id="d"><form id="f"></form></dialog>
@@ -151,6 +152,12 @@ function submitE(x,err){const m=get(kind),amt=cents(x.amt),o={...m,acc:x.acc,amt
  if(m.k==='tr'){const a=get(x.acc),b=get(x.to);if(!a||!b||a.id===b.id)return err('Elige dos cuentas distintas.');o.to=b.id;o.got=a.cur===b.cur?amt:cents(x.got);if(!(o.got>0))return err('Indica cuánto llega en la otra moneda.')}
  else if(!x.acc&&!m.loan)return err('Elige una cuenta.');
  $('d').close();save(o)}
+function styleSelects(){document.querySelectorAll('select:not([data-dd])').forEach(sel=>{sel.dataset.dd='1';sel.style.display='none';
+ const d=document.createElement('details'),sum=document.createElement('summary'),list=document.createElement('div');d.className='dd';list.className='ddl';
+ const paint=()=>{sum.textContent=sel.selectedOptions[0]?.textContent||'Elige una opción';[...list.children].forEach((b,i)=>b.className=i===sel.selectedIndex?'on':'')};
+ [...sel.options].forEach((o,i)=>{const b=document.createElement('button');b.type='button';b.textContent=o.textContent;b.onclick=()=>{sel.selectedIndex=i;d.open=false;paint();sel.dispatchEvent(new Event('change',{bubbles:true}))};list.appendChild(b)});
+ d.append(sum,list);sel.after(d);paint()})}
+new MutationObserver(styleSelects).observe(document.body,{childList:true,subtree:true});
 function hero(){const t={};all('acc').filter(free).forEach(a=>t[a.cur]=(t[a.cur]||0)+bal(a));return '<div class="hero">Saldo disponible'+(Object.entries(t).map(([c,v])=>`<b>${money(v,c)}</b>`).join('')||'<b>S/ 0.00</b>')+'</div>'}
 function draw(){if(!ready)return;
  $('n').innerHTML=[['home','Cuentas'],['loan','Préstamos'],['plan','Planes'],['time','Tiempo'],['sum','Resumen'],['cats','Ajustes']].map(([k,l])=>`<button data-tab="${k}" class="${tab===k?'on':''}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${IC[k]}"/></svg><br>${l}</button>`).join('');
