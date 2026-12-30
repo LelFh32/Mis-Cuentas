@@ -195,7 +195,8 @@ document.onclick=async e=>{const b=e.target.closest('button');if(!b)return;const
  else if(s.plan)openForm(s.plan,s.id);
  else if(s.edit)openForm('loan',s.edit);
  else if(s.lim){$('d').close();openForm('lim',s.lim)}else if(s.pay)openForm('pay',s.pay);
- else if('ics' in s)ics();
+ else if('ics' in s){if(plug('CapacitorCalendar'))pickCal();else ics()}
+ else if(s.cal)sendCal(s.cal);
  else if('pick' in s){sumAcc=s.pick;draw()}
  else if(s.trm)setTimes(b.closest('.tp'),l=>l.filter(x=>x!==s.trm));
  else if(s.copy)copy(s.copy,b);
@@ -258,6 +259,24 @@ async function submitX(x,err){const done=()=>$('d').close();
  if(!await save(l))return;
  for(const m of linked)await save({...m,cat:'',k:(l.dir==='owe')===!!m.pay?'lout':'lin',note:l.name,amt:m.pay?m.amt:principal});
  if(!old&&x.acc)await mov(l,l.dir==='owe'?'lin':'lout',principal,x.acc,day(new Date()),false)}
+function calEvents(){const out=[],now=Date.now();
+ const add=(date,x,dl4,title,description)=>{const t=timesOf(x),at=h=>new Date(date+'T'+h).getTime(),start=at(t[t.length-1]);if(start<=now)return;
+  const alerts=x.mute?[]:[...new Set(dl4.flatMap(n=>t.map(h=>Math.round((start-at(h))/6e4)+n*1440)))];out.push({title,description,startDate:start,endDate:start+18e5,alerts})};
+ for(const l of all('loan').filter(l=>!l.mute))for(const x of plan(l).due)add(x.date,l,days(l),(l.dir==='owe'?'Pagar ':'Cobrar ')+l.name,'Cuota '+(x.k+1)+': '+CUR[l.cur]+' '+(x.amt/100).toFixed(2));
+ for(const c of all('sch').filter(c=>!c.mute))for(let k=1;k<=6;k++){const ym=shift(c.last,k),[y,m]=ym.split('-').map(Number);add(ym+'-'+String(Math.min(c.dom,new Date(y,m,0).getDate())).padStart(2,'0'),c,days({days:c.days??'3,1,0'}),(c.k==='out'?'Pagar ':'Cobrar ')+c.name,CUR[c.cur]+' '+(c.amt/100).toFixed(2))}
+ return out.sort((a,b)=>a.startDate-b.startDate).slice(0,100)}
+async function pickCal(){const c=plug('CapacitorCalendar');try{
+ if((await c.requestFullCalendarAccess()).result!=='granted'){info='Permite el acceso al calendario en los ajustes del celular.';return draw()}
+ const list=(await c.listCalendars()).result,last=localStorage.getItem('calid');
+ $('f').innerHTML='<h2>¿En qué calendario?</h2><p><small>Elige el de tu cuenta de Google.</small></p>'+list.map(k=>`<p><button type="button" data-cal="${esc(k.id)}" class="${k.id===last?'on':''}" style="width:100%">${esc(k.title)}</button></p>`).join('')+'<button type="button" data-close>Cancelar</button>';mode='';$('d').showModal()}
+ catch(e){info='No se pudo abrir el calendario: '+e.message;draw()}}
+let calBusy=false;
+async function sendCal(id){if(calBusy)return;calBusy=true;const c=plug('CapacitorCalendar'),events=calEvents();$('d').close();
+ try{let ids=[];try{ids=JSON.parse(localStorage.getItem('calids'))||[]}catch(e){}
+  if(ids.length)await c.deleteEventsById({ids});localStorage.setItem('calids','[]');localStorage.setItem('calid',id);ids=[];
+  for(const ev of events){ids.push((await c.createEvent({...ev,calendarId:id})).id);localStorage.setItem('calids',JSON.stringify(ids))}
+  info=ids.length?ids.length+' eventos agregados a tu calendario.':'No hay pagos ni cobros futuros.'}
+ catch(e){info='No se pudo completar: '+e.message}calBusy=false;draw()}
 async function ics(){const out=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Mis cuentas//ES'],clean=t=>String(t).replace(/[\\;,\r\n]/g,' '),stamp=new Date().toISOString().replace(/[-:]|\.\d+/g,'');
  for(const l of all('loan').filter(l=>!l.mute))for(const x of plan(l).due.filter(x=>diff(x.date)>=0)){const t=(l.dir==='owe'?'Pagar ':'Cobrar ')+clean(l.name),d=x.date.replace(/-/g,'');
   out.push('BEGIN:VEVENT','UID:'+l.id+'-'+x.k+'@miscuentas','DTSTAMP:'+stamp,'DTSTART:'+d+'T090000','DURATION:PT30M','SUMMARY:'+t,'DESCRIPTION:Cuota '+(x.k+1)+': '+CUR[l.cur]+' '+(x.amt/100).toFixed(2));
