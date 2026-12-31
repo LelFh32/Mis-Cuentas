@@ -158,6 +158,11 @@ function styleSelects(){document.querySelectorAll('select:not([data-dd])').forEa
  [...sel.options].forEach((o,i)=>{const b=document.createElement('button');b.type='button';b.textContent=o.textContent;b.onclick=()=>{sel.selectedIndex=i;d.open=false;paint();sel.dispatchEvent(new Event('change',{bubbles:true}))};list.appendChild(b)});
  d.append(sum,list);sel.after(d);paint()})}
 new MutationObserver(styleSelects).observe(document.body,{childList:true,subtree:true});
+const isMoney=t=>t.tagName==='INPUT'&&(t.id==='price'||['amt','got','init','principal','min','max','pay','bonus','target','saved'].includes(t.name));
+document.addEventListener('input',e=>{const t=e.target;if(!isMoney(t))return;const d=t.value.replace(/\D/g,''),neg=t.value.includes('-')?'-':'';
+ t.value=!d||(!Number(d)&&String(e.inputType).startsWith('delete'))?neg:neg+(Number(d)/100).toFixed(2)},true);
+document.addEventListener('focusin',e=>{const t=e.target;if(!isMoney(t))return;if(t.inputMode==='decimal')t.inputMode='numeric';
+ const n=Number(t.value.replace(',','.'));if(t.value&&isFinite(n))t.value=n.toFixed(2);setTimeout(()=>t.setSelectionRange(t.value.length,t.value.length))});
 function hero(){const t={};all('acc').filter(free).forEach(a=>t[a.cur]=(t[a.cur]||0)+bal(a));return '<div class="hero">Saldo disponible'+(Object.entries(t).map(([c,v])=>`<b>${money(v,c)}</b>`).join('')||'<b>S/ 0.00</b>')+'</div>'}
 function draw(){if(!ready)return;
  $('n').innerHTML=[['home','Cuentas'],['loan','Préstamos'],['plan','Planes'],['time','Tiempo'],['sum','Resumen'],['cats','Ajustes']].map(([k,l])=>`<button data-tab="${k}" class="${tab===k?'on':''}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${IC[k]}"/></svg><br>${l}</button>`).join('');
