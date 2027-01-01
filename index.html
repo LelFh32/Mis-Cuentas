@@ -37,6 +37,9 @@ html.quick,html.quick body{background:transparent!important}html.quick main,html
 .splash i{width:120px;height:3px;border-radius:3px;background:linear-gradient(90deg,transparent,#f0233f,transparent) 0/200% 100%;animation:sl 1s linear infinite}@keyframes sl{to{background-position:-200% 0}}
 .sw{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;justify-items:center;background:var(--s);border:1px solid var(--l);border-radius:14px;padding:12px;margin:-4px 0 10px}
 .sw button{width:32px;height:32px;padding:0;border-radius:50%;border:0;background:var(--c)}.sw button.on{box-shadow:0 0 0 2px var(--s),0 0 0 4px var(--c)}
+.sw button.mix{background:conic-gradient(#f44,#fc0,#4c6,#0bd,#46f,#c4f,#f44);color:#fff;font-size:1.3rem;line-height:1;text-shadow:0 0 4px #000}
+.pan{grid-column:1/-1;width:100%}.pan[hidden]{display:none}.pan div{color:var(--m);font-size:.85rem;margin-top:8px}.pan input{display:block;width:100%;padding:0;border:0;background:transparent;accent-color:var(--a);height:28px}
+.pan input.hue{-webkit-appearance:none;height:12px;margin:8px 0;border-radius:6px;background:linear-gradient(90deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)}.pan input.hue::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;border-radius:50%;background:#fff;border:3px solid var(--bg)}
 </style>
 <script>if(location.search.includes('quick=')&&window.SW)document.documentElement.classList.add('quick')
 else if('serviceWorker' in navigator){navigator.serviceWorker.addEventListener('message',e=>{if(e.data!=='nueva')return;const go=()=>{const d=document.getElementById('d');if(d&&d.open)d.addEventListener('close',()=>setTimeout(()=>location.reload(),1500),{once:true});else location.reload()};go()});navigator.serviceWorker.startMessages()}</script></head><body>
@@ -193,7 +196,15 @@ function typeVis(){const f=$('f'),t=f.elements.type;if(!t||!f.elements.rate)retu
 document.addEventListener('change',e=>{if(e.target.name==='type')typeVis()});
 const COLORS=['#e5132f','#ff6b35','#f5b700','#2bb673','#0f6b50','#14b8c4','#2563eb','#4338ca','#8b5cf6','#ec4899','#8d99ae','#f4f4f5'];
 function styleColors(){document.querySelectorAll('input[type=color]').forEach(c=>{const cur=c.value.toLowerCase();c.type='hidden';const box=document.createElement('div');box.className='sw';
- (COLORS.includes(cur)?COLORS:[cur,...COLORS]).forEach(h=>{const b=document.createElement('button');b.type='button';b.style.setProperty('--c',h);b.className=h===cur?'on':'';b.setAttribute('aria-label','Color '+h);b.onclick=()=>{c.value=h;box.querySelectorAll('button').forEach(x=>x.className='');b.className='on'};box.appendChild(b)});
+ (COLORS.includes(cur)?COLORS:[cur,...COLORS]).forEach(h=>{const b=document.createElement('button');b.type='button';b.style.setProperty('--c',h);b.className=h===cur?'on':'';b.setAttribute('aria-label','Color '+h);b.onclick=()=>{c.value=h;box.querySelectorAll('button').forEach(x=>x.classList.remove('on'));b.classList.add('on')};box.appendChild(b)});
+ const plus=document.createElement('button'),pan=document.createElement('div');plus.type='button';plus.className='mix';plus.textContent='+';plus.setAttribute('aria-label','Color personalizado');pan.className='pan';pan.hidden=true;
+ const range=(t,max,v)=>{const l=document.createElement('div'),r=document.createElement('input');l.textContent=t;r.type='range';r.max=max;r.value=v;r.setAttribute('aria-label',t);l.appendChild(r);pan.appendChild(l);return r};
+ const h=range('Tono',359,350),sat=range('Intensidad',100,80),lig=range('Brillo',90,50);
+ h.className='hue';
+ const mix=()=>{const L=lig.value/100,A=sat.value/100*Math.min(L,1-L),f=n=>{const k=(n+h.value/30)%12;return Math.round(255*(L-A*Math.max(-1,Math.min(k-3,9-k,1)))).toString(16).padStart(2,'0')};
+  c.value='#'+f(0)+f(8)+f(4);box.querySelectorAll('button').forEach(x=>x.classList.remove('on'));plus.style.setProperty('--c',c.value);plus.style.background=c.value;plus.classList.add('on')};
+ [h,sat,lig].forEach(r=>r.oninput=mix);plus.onclick=()=>{pan.hidden=!pan.hidden;if(!pan.hidden)mix()};
+ box.append(plus,pan);
  (c.closest('label')||c).after(box)})}
 function hero(){const t={};all('acc').filter(free).forEach(a=>t[a.cur]=(t[a.cur]||0)+bal(a));return '<div class="hero">Saldo disponible'+(Object.entries(t).map(([c,v])=>`<b>${money(v,c)}</b>`).join('')||'<b>S/ 0.00</b>')+'</div>'}
 function draw(){if(!ready)return;
