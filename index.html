@@ -36,7 +36,8 @@ html.quick,html.quick body{background:transparent!important}html.quick main,html
 .splash{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:radial-gradient(circle at 50% 42%,#3a0009,#0b0a0c 60%)}.splash img{border-radius:26px}.splash b{font-size:1.6rem}
 .splash i{width:120px;height:3px;border-radius:3px;background:linear-gradient(90deg,transparent,#f0233f,transparent) 0/200% 100%;animation:sl 1s linear infinite}@keyframes sl{to{background-position:-200% 0}}
 </style>
-<script>if(location.search.includes('quick=')&&window.SW)document.documentElement.classList.add('quick')</script></head><body>
+<script>if(location.search.includes('quick=')&&window.SW)document.documentElement.classList.add('quick')
+else if('serviceWorker' in navigator){navigator.serviceWorker.addEventListener('message',e=>{if(e.data!=='nueva')return;const go=()=>{const d=document.getElementById('d');if(d&&d.open)d.addEventListener('close',()=>setTimeout(()=>location.reload(),1500),{once:true});else location.reload()};go()});navigator.serviceWorker.startMessages()}</script></head><body>
 <main id="v"><div class="splash"><img src="sw-192.png" width="112" height="112" alt=""><b>Smart Wallet</b><i></i></div></main>
 <nav id="n"></nav><button id="fab" class="p" data-quick aria-label="Registrar movimiento" hidden>+</button><dialog id="d"><form id="f"></form></dialog>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
