@@ -167,6 +167,21 @@ document.addEventListener('input',e=>{const t=e.target;if(!isMoney(t))return;con
  t.value=!d||(!Number(d)&&String(e.inputType).startsWith('delete'))?neg:neg+(Number(d)/100).toFixed(2)},true);
 document.addEventListener('focusin',e=>{const t=e.target;if(!isMoney(t))return;if(t.inputMode==='decimal')t.inputMode='numeric';
  const n=Number(t.value.replace(',','.'));if(t.value&&isFinite(n))t.value=n.toFixed(2);setTimeout(()=>t.setSelectionRange(t.value.length,t.value.length))});
+function openDel(){mode='delacc';$('f').innerHTML='<h2>Eliminar mi cuenta</h2><p>Se borrarán <b>para siempre</b> todos tus registros en todos tus equipos. Antes, descarga una copia si la necesitas. Escribe ELIMINAR para confirmar.</p><input id="dc" autocomplete="off"><p class="out" id="err" role="status"></p><button type="button" class="p" data-delgo>Eliminar para siempre</button> <button type="button" data-close>Cancelar</button>';$('d').showModal()}
+let deleting=false;
+async function doDel(btn){const err=t=>$('err').textContent=t;if($('dc').value.trim().toUpperCase()!=='ELIMINAR')return err('Escribe ELIMINAR.');if(deleting)return;
+ const u=firebase.auth().currentUser;if(!u||!navigator.onLine)return err('Necesitas internet y haber iniciado sesión.');deleting=true;btn.disabled=true;err('Confirma tu cuenta de Google…');
+ try{const G=firebase.auth.GoogleAuthProvider,na=plug('FirebaseAuthentication');
+  if(na){const r=await na.signInWithGoogle({useCredentialManager:false});await u.reauthenticateWithCredential(G.credential(r.credential.idToken))}else await u.reauthenticateWithPopup(new G());
+  err('Eliminando…');const db=firebase.firestore(),ref=db.collection('users/'+u.uid+'/items');
+  for(;;){const q=await ref.limit(400).get({source:'server'});if(q.empty)break;const batch=db.batch();q.docs.forEach(d=>batch.delete(d.ref));await batch.commit()}
+  await u.delete()}
+ catch(e){deleting=false;btn.disabled=false;return err('No se completó: '+(e.code||e.message)+'. Vuelve a intentarlo.')}
+ const quiet=async f=>{try{await f()}catch(e){}};
+ await quiet(async()=>{const n=plug('LocalNotifications');if(n){const l=(await n.getPending()).notifications;if(l.length)await n.cancel({notifications:l.map(x=>({id:x.id}))})}});
+ await quiet(async()=>{const ids=JSON.parse(localStorage.getItem('calids')||'[]');if(ids.length)await plug('CapacitorCalendar').deleteEventsById({ids})});
+ await quiet(()=>plug('Preferences')?.clear());await quiet(()=>plug('FirebaseAuthentication')?.signOut());
+ localStorage.clear();await quiet(async()=>{const db=firebase.firestore();await db.terminate();await db.clearPersistence()});location.reload()}
 function hero(){const t={};all('acc').filter(free).forEach(a=>t[a.cur]=(t[a.cur]||0)+bal(a));return '<div class="hero">Saldo disponible'+(Object.entries(t).map(([c,v])=>`<b>${money(v,c)}</b>`).join('')||'<b>S/ 0.00</b>')+'</div>'}
 function draw(){if(!ready)return;
  $('n').innerHTML=[['home','Cuentas'],['loan','Préstamos'],['plan','Planes'],['time','Tiempo'],['sum','Resumen'],['cats','Ajustes']].map(([k,l])=>`<button data-tab="${k}" class="${tab===k?'on':''}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${IC[k]}"/></svg><br>${l}</button>`).join('');
@@ -195,6 +210,7 @@ function draw(){if(!ready)return;
  }else{h='<h1>Categorías</h1>';
   for(const k of ['in','out'])h+=`<h2>${KIND[k]}s</h2>`+all('cat').filter(c=>c.k===k).map(c=>`<div class="r">${esc(c.name)}${trash(c.id)}</div>`).join('')+`<p><button data-form="cat" data-k="${k}">+ Categoría de ${KIND[k].toLowerCase()}</button></p>`}
  if(tab==='cats')h+=notifView();
+ if(tab==='cats')h+='<h2>Privacidad</h2><p><a href="privacidad.html" style="color:var(--a)">Política de privacidad</a></p><p><button class="del" style="margin:0" data-delacc>Eliminar mi cuenta</button></p>';
  if(tab==='cats')h+='<p><button onclick="firebase.auth().signOut().then(()=>location.reload())">Cerrar sesión</button></p><h2>Copia de seguridad</h2><p><small>Descárgala cada cierto tiempo y guárdala en un lugar seguro.</small></p>'+(dl?'<p><button class="p" data-backup>Descargar copia</button></p>':'<p><small>La descarga no está disponible en esta vista.</small></p>')+'<label>Restaurar desde una copia<input type="file" id="up" accept=".json,application/json"></label><p role="status">'+esc(info)+'</p>';
  $('v').innerHTML=(tab==='cats'?'':`<button data-eye class="eye" aria-pressed="${hide}" aria-label="${hide?'Mostrar montos':'Ocultar montos'}" title="${hide?'Mostrar montos':'Ocultar montos'}"><svg viewBox="0 0 24 24" aria-hidden="true">${hide?'<path d="M3 10c2.5 3.3 5.5 5 9 5s6.500-1.700 9-5M5 12.500 3.500 15M9.500 14.800 9 17.700M14.500 14.800 15 17.700M19 12.500 20.500 15"/>':'<path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle cx="12" cy="12" r="3"/>'}</svg></button>`)+h}
 const valid=i=>i&&/^[\w-]+$/.test(i.id)&&(i.t==='acc'?i.cur in CUR&&Number.isFinite(i.init):i.t==='bud'||i.t==='goal'?i.cur in CUR&&Number.isFinite(i.t==='bud'?i.amt:i.target):i.t==='sch'?i.cur in CUR&&Number.isFinite(i.amt)&&/^\d{4}-\d\d$/.test(i.last):i.t==='job'?[i.pay,i.bonus,i.dw,i.hd].every(Number.isFinite):i.t==='cfg'?typeof i.days==='string':i.t==='loan'?i.cur in CUR&&[i.principal,i.n,i.rate].every(Number.isFinite)&&i.n>0&&i.n<=600&&/^\d{4}-\d\d-\d\d$/.test(i.first):i.t==='cat'?i.k==='in'||i.k==='out':i.t==='mov'&&i.k in KIND&&Number.isFinite(i.amt)&&typeof i.date==='string'&&(i.k!=='tr'||Number.isFinite(i.got)));
@@ -217,7 +233,7 @@ function openForm(m,k){mode=m;kind=k;if(['loan','pay','lim','cfg','job','bud','g
   h+=field('Fecha',inp('date',`type="date" required value="${day(new Date())}" max="${day(new Date())}"`))+field('Nota (opcional)',inp('note','maxlength="60"'))}
  $('f').innerHTML=`<h2>${title}</h2>${h}<p class="out" id="err"></p><button class="p">Guardar</button> <button type="button" data-close>Cancelar</button>`;$('d').showModal()}
 $('d').onclose=()=>{armed='';if(quick&&window.SW&&!sending)SW.close()};
-$('f').onsubmit=e=>{e.preventDefault();const x=Object.fromEntries(new FormData(e.target)),err=t=>$('err').textContent=t;let o;if(mode==='edit')return submitE(x,err);if(['loan','pay','lim','cfg','job','bud','goal','sch','add','run','acced'].includes(mode))return submitX(x,err);
+$('f').onsubmit=e=>{e.preventDefault();const x=Object.fromEntries(new FormData(e.target)),err=t=>$('err').textContent=t;let o;if(mode==='delacc')return;if(mode==='edit')return submitE(x,err);if(['loan','pay','lim','cfg','job','bud','goal','sch','add','run','acced'].includes(mode))return submitX(x,err);
  if(mode==='acc'){const init=x.init.trim()?cents(x.init):0;if(isNaN(init))return err('Escribe un monto válido.');o={t:'acc',name:x.name,color:x.color,cur:x.cur,...typeData(x),init}}
  else if(mode==='cat')o={t:'cat',name:x.name,k:kind};
  else{let amt=cents(x.amt);const a=get(x.acc);
@@ -226,7 +242,7 @@ $('f').onsubmit=e=>{e.preventDefault();const x=Object.fromEntries(new FormData(e
   if(mode==='adj'){o.amt=amt-bal(a);if(!o.amt)return err('El valor no cambió.')}
   if(mode==='tr'){const b=get(x.to);if(a.id===b.id)return err('Elige dos cuentas distintas.');o.to=b.id;o.got=a.cur===b.cur?amt:cents(x.got);if(!(o.got>0))return err('Indica cuánto llega en la otra moneda.')}}
  $('d').close();if(quick&&window.SW){sending=true;save(o).then(ok=>{if(!ok){SW.msg('No se pudo guardar');return SW.close()}setTimeout(()=>{quickAlert(o.acc);SW.raw&&SW.raw(rawSaldo());SW.done(...widgetData())},800)})}else save(o)};
-document.onclick=async e=>{const b=e.target.closest('button,[data-mov]');if(!b)return;const s=b.dataset;if(!('del' in s))armed='';if(s.mov)return openE(s.mov);
+document.onclick=async e=>{const b=e.target.closest('button,[data-mov]');if(!b)return;const s=b.dataset;if(!('del' in s))armed='';if(s.mov)return openE(s.mov);if('delacc' in s)return openDel();if('delgo' in s)return doDel(b);
  if(s.edacc){$('d').close();openForm('acced',s.edacc)}
  else if(s.plan)openForm(s.plan,s.id);
  else if(s.edit)openForm('loan',s.edit);
