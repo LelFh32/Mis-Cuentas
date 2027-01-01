@@ -35,6 +35,8 @@ html.quick,html.quick body{background:transparent!important}html.quick main,html
 .ddl{max-height:240px;overflow-y:auto;overscroll-behavior:contain}
 .splash{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:radial-gradient(circle at 50% 42%,#3a0009,#0b0a0c 60%)}.splash img{border-radius:26px}.splash b{font-size:1.6rem}
 .splash i{width:120px;height:3px;border-radius:3px;background:linear-gradient(90deg,transparent,#f0233f,transparent) 0/200% 100%;animation:sl 1s linear infinite}@keyframes sl{to{background-position:-200% 0}}
+.sw{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;justify-items:center;background:var(--s);border:1px solid var(--l);border-radius:14px;padding:12px;margin:-4px 0 10px}
+.sw button{width:32px;height:32px;padding:0;border-radius:50%;border:0;background:var(--c)}.sw button.on{box-shadow:0 0 0 2px var(--s),0 0 0 4px var(--c)}
 </style>
 <script>if(location.search.includes('quick=')&&window.SW)document.documentElement.classList.add('quick')
 else if('serviceWorker' in navigator){navigator.serviceWorker.addEventListener('message',e=>{if(e.data!=='nueva')return;const go=()=>{const d=document.getElementById('d');if(d&&d.open)d.addEventListener('close',()=>setTimeout(()=>location.reload(),1500),{once:true});else location.reload()};go()});navigator.serviceWorker.startMessages()}</script></head><body>
@@ -66,8 +68,9 @@ function movRow(m){const a=((!m.loan||m.pay)&&get(m.acc))||{name:'Sin cuenta',cu
  const what=m.k==='tr'?a.name+' a '+(get(m.to)||{}).name:(get(m.cat)||{}).name||KIND[m.k];
  return `<div class="r" data-mov="${m.id}" role="button" tabindex="0" style="cursor:pointer"><div style="flex:1">${esc(what)}<br><small>${esc(m.date)}, ${esc(a.name)}${m.note?', '+esc(m.note):''}</small></div><b class="${sign}">${money(m.k==='out'||m.k==='lout'?-m.amt:m.amt,a.cur)}</b>${trash(m.id)}</div>`}
 const IC={home:'M3 7h18v13H3zM3 7l13-4v4M16 13h2',loan:'M4 8h14l-4-4M20 16H6l4 4',plan:'M12 3a9 9 0 109 9M12 8a4 4 0 104 4M12 12l8-8',time:'M12 3a9 9 0 100 18 9 9 0 000-18zM12 7v5l3 2',sum:'M5 20V11M12 20V4M19 20v-6',cats:'M4 7h16M4 17h16M9 4v6M15 14v6'};
-const TYPES=[['gen','General (efectivo, tarjeta, Yape, Plin)'],['sue','Sueldo'],['aho','Ahorro'],['fon','Fondo de emergencia'],['pla','Depósito a plazo fijo'],['inv','Inversión']];
-const typeOf=a=>a.type||(a.inv?'inv':'gen'),free=a=>['gen','sue'].includes(typeOf(a));
+const TYPES=[['efe','Efectivo'],['gen','Tarjeta o billetera (Yape, Plin)'],['sue','Sueldo'],['aho','Ahorro (incluye alto rendimiento)'],['fon','Fondo de emergencia'],['pla','Depósito a plazo fijo'],['inv','Inversión']];
+const NUMT=['gen','sue','aho','fon'],RATET=['aho','fon','pla'];
+const typeOf=a=>a.type||(a.inv?'inv':'gen'),free=a=>['efe','gen','sue'].includes(typeOf(a));
 const addDays=(d,n)=>day(new Date(new Date(d+'T12:00').getTime()+n*864e5));
 const locked=a=>typeOf(a)==='pla'&&a.start&&a.term>0&&day(new Date())<addDays(a.start,a.term);
 function yieldInfo(a){const t=typeOf(a),r=(a.rate||0)/100,b=bal(a),gain=d=>Math.round(b*(Math.pow(1+r,d/360)-1));
@@ -90,8 +93,9 @@ const nums=a=>NUMS.filter(([k])=>a[k]).map(([k,l])=>`<div class="r"><div><small>
 async function copy(ref,btn){const [id,k]=ref.split('|'),v=get(id)[k].replace(/[\s-]/g,'');let ok=true;
  try{await navigator.clipboard.writeText(v)}catch(e){const t=document.createElement('textarea');t.value=v;$('f').appendChild(t);t.select();ok=document.execCommand('copy');t.remove()}
  btn.innerHTML=ok?IOK:'Error';setTimeout(()=>btn.innerHTML=ICOPY,1500)}
-const typeFields=a=>NUMS.map(([k,l])=>field(l+' (opcional)',inp(k,'inputmode="numeric" maxlength="34" autocomplete="off"'))).join('')+field('Tipo de cuenta',sel('type',TYPES))+field('TREA anual % (ahorro o plazo fijo)',num('rate'))+field('Inicio del plazo (solo plazo fijo)',inp('start','type="date"'))+field('Plazo en días (solo plazo fijo)',inp('term','type="number" min="1" max="3650"'))+field('Días de aviso (solo plazo fijo)',inp('days',`value="${esc(a?.days??'3,1,0')}"`))+timeField(a);
-const typeData=x=>({mute:!!x.mute,days:x.days??'3,1,0',times:x.times||'',acnum:(x.acnum||'').trim(),cci:(x.cci||'').trim(),type:x.type,inv:x.type==='inv',rate:Math.max(0,Number(String(x.rate).replace(',','.'))||0),start:x.start||'',term:Number(x.term)||0});
+const typeFields=a=>field('Tipo de cuenta',sel('type',TYPES))+NUMS.map(([k,l])=>field(l+' (opcional)',inp(k,'inputmode="numeric" maxlength="34" autocomplete="off"'))).join('')+field('TREA anual %',num('rate'))+field('Inicio del plazo',inp('start','type="date"'))+field('Plazo en días',inp('term','type="number" min="1" max="3650"'))+field('Avisar estos días antes del vencimiento',inp('days',`value="${esc(a?.days??'3,1,0')}"`))+timeField(a);
+const onlyType=o=>{if(!NUMT.includes(o.type))o.acnum=o.cci='';if(!RATET.includes(o.type))o.rate=0;if(o.type!=='pla'){o.start='';o.term=0}return o};
+const rawData=x=>({mute:!!x.mute,days:x.days??'3,1,0',times:x.times||'',acnum:(x.acnum||'').trim(),cci:(x.cci||'').trim(),type:x.type,inv:x.type==='inv',rate:Math.max(0,Number(String(x.rate).replace(',','.'))||0),start:x.start||'',term:Number(x.term)||0});
 function openAcc(id){const a=get(id);$('f').innerHTML='<h2>Editar cuenta</h2>'+field('Nombre',inp('name','required maxlength="30"'))+field('Color',inp('color','type="color"'))+typeFields(a)+'<button class="p">Guardar</button> <button type="button" data-close>Cancelar</button>';
  const v={acnum:a.acnum||'',cci:a.cci||'',name:a.name,color:a.color,type:typeOf(a),rate:a.rate||'',start:a.start||'',term:a.term||''};for(const k in v)$('f').elements[k].value=v[k];$('d').showModal()}
 const LN=()=>window.Capacitor?.isNativePlatform()?window.Capacitor.Plugins.LocalNotifications:null;
@@ -162,7 +166,7 @@ function styleSelects(){document.querySelectorAll('select:not([data-dd])').forEa
  const paint=()=>{sum.textContent=sel.selectedOptions[0]?.textContent||'Elige una opción';[...list.children].forEach((b,i)=>b.className=i===sel.selectedIndex?'on':'')};
  [...sel.options].forEach((o,i)=>{const b=document.createElement('button');b.type='button';b.textContent=o.textContent;b.onclick=()=>{sel.selectedIndex=i;d.open=false;paint();sel.dispatchEvent(new Event('change',{bubbles:true}))};list.appendChild(b)});
  d.append(sum,list);sel.after(d);paint()})}
-new MutationObserver(styleSelects).observe(document.body,{childList:true,subtree:true});
+new MutationObserver(()=>{styleColors();styleSelects();typeVis()}).observe(document.body,{childList:true,subtree:true});
 const isMoney=t=>t.tagName==='INPUT'&&(t.id==='price'||['amt','got','init','principal','min','max','pay','bonus','target','saved'].includes(t.name));
 document.addEventListener('input',e=>{const t=e.target;if(!isMoney(t))return;const d=t.value.replace(/\D/g,''),neg=t.value.includes('-')?'-':'';
  t.value=!d||(!Number(d)&&String(e.inputType).startsWith('delete'))?neg:neg+(Number(d)/100).toFixed(2)},true);
@@ -175,7 +179,7 @@ async function doDel(btn){const err=t=>$('err').textContent=t;if($('dc').value.t
  try{const G=firebase.auth.GoogleAuthProvider,na=plug('FirebaseAuthentication');
   if(na){const r=await na.signInWithGoogle({useCredentialManager:false});await u.reauthenticateWithCredential(G.credential(r.credential.idToken))}else await u.reauthenticateWithPopup(new G());
   err('Eliminando…');const db=firebase.firestore(),ref=db.collection('users/'+u.uid+'/items');
-  for(;;){const q=await ref.limit(400).get({source:'server'});if(q.empty)break;const batch=db.batch();q.docs.forEach(d=>batch.delete(d.ref));await batch.commit()}
+  for(;;){const q=await ref.limit(400).get({source:'server'});if(q.empty)break;const batch=db.batch();q.docs.forEach(d=>batch.delete(d.ref));await batch.commit();if(q.size<400)break}
   await u.delete()}
  catch(e){deleting=false;btn.disabled=false;return err('No se completó: '+(e.code||e.message)+'. Vuelve a intentarlo.')}
  const quiet=async f=>{try{await f()}catch(e){}};
@@ -183,6 +187,14 @@ async function doDel(btn){const err=t=>$('err').textContent=t;if($('dc').value.t
  await quiet(async()=>{const ids=JSON.parse(localStorage.getItem('calids')||'[]');if(ids.length)await plug('CapacitorCalendar').deleteEventsById({ids})});
  await quiet(()=>plug('Preferences')?.clear());await quiet(()=>plug('FirebaseAuthentication')?.signOut());
  localStorage.clear();await quiet(async()=>{const db=firebase.firestore();await db.terminate();await db.clearPersistence()});location.reload()}
+const typeData=x=>onlyType(rawData(x));
+function typeVis(){const f=$('f'),t=f.elements.type;if(!t||!f.elements.rate)return;const v=t.value,show=(el,on)=>{if(el)el.style.display=on?'':'none'},lab=n=>f.elements[n]?.closest('label');
+ ['acnum','cci'].forEach(n=>show(lab(n),NUMT.includes(v)));show(lab('rate'),RATET.includes(v));['start','term','days','mute'].forEach(n=>show(lab(n),v==='pla'));show(f.querySelector('.tp'),v==='pla')}
+document.addEventListener('change',e=>{if(e.target.name==='type')typeVis()});
+const COLORS=['#e5132f','#ff6b35','#f5b700','#2bb673','#0f6b50','#14b8c4','#2563eb','#4338ca','#8b5cf6','#ec4899','#8d99ae','#f4f4f5'];
+function styleColors(){document.querySelectorAll('input[type=color]').forEach(c=>{const cur=c.value.toLowerCase();c.type='hidden';const box=document.createElement('div');box.className='sw';
+ (COLORS.includes(cur)?COLORS:[cur,...COLORS]).forEach(h=>{const b=document.createElement('button');b.type='button';b.style.setProperty('--c',h);b.className=h===cur?'on':'';b.setAttribute('aria-label','Color '+h);b.onclick=()=>{c.value=h;box.querySelectorAll('button').forEach(x=>x.className='');b.className='on'};box.appendChild(b)});
+ (c.closest('label')||c).after(box)})}
 function hero(){const t={};all('acc').filter(free).forEach(a=>t[a.cur]=(t[a.cur]||0)+bal(a));return '<div class="hero">Saldo disponible'+(Object.entries(t).map(([c,v])=>`<b>${money(v,c)}</b>`).join('')||'<b>S/ 0.00</b>')+'</div>'}
 function draw(){if(!ready)return;
  $('n').innerHTML=[['home','Cuentas'],['loan','Préstamos'],['plan','Planes'],['time','Tiempo'],['sum','Resumen'],['cats','Ajustes']].map(([k,l])=>`<button data-tab="${k}" class="${tab===k?'on':''}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${IC[k]}"/></svg><br>${l}</button>`).join('');
@@ -386,6 +398,6 @@ else{firebase.initializeApp(firebaseConfig);firebase.firestore().enablePersisten
  auth.onAuthStateChanged(u=>{if(!u){localStorage.removeItem('snap');plug('Preferences')?.clear();plug('LocalNotifications')?.getPending().then(r=>r.notifications.length&&plug('LocalNotifications').cancel({notifications:r.notifications.map(x=>({id:x.id}))}));ready=false;items=[];$('n').innerHTML='';$('fab').hidden=true;$('d').open&&!quick&&$('d').close();if(quick&&window.SW){SW.msg('Primero abre Smart Wallet e inicia sesión');SW.close();return}$('v').innerHTML='<img src="sw-192.png" width="96" height="96" alt=""><h1>Smart Wallet</h1><p><button class="p" id="login">Entrar con Google</button></p><p class="out" id="le"></p>';
    $('login').onclick=async()=>{try{if(window.Capacitor?.isNativePlatform()){await window.Capacitor.Plugins.FirebaseAuthentication.signOut().catch(()=>{});const r=await window.Capacitor.Plugins.FirebaseAuthentication.signInWithGoogle({useCredentialManager:false});await auth.signInWithCredential(firebase.auth.GoogleAuthProvider.credential(r.credential.idToken))}else{const g=new firebase.auth.GoogleAuthProvider();g.setCustomParameters({prompt:'select_account'});await auth.signInWithPopup(g)}}catch(e){$('le').textContent='No se pudo entrar: '+(e.code||e.message)}};return}
   col=firebase.firestore().collection('users/'+u.uid+'/items');colOk();
-  col.onSnapshot({includeMetadataChanges:true},q=>{items=q.docs.map(d=>({...d.data(),id:d.id}));if(q.metadata.fromCache&&!items.length)return;ready=true;draw();try{localStorage.setItem('snap',JSON.stringify(items))}catch(e){}notify();runPending();if(!items.length&&!seeded){seeded=true;seed()}},()=>{$('v').textContent='No se pudieron cargar tus datos. Revisa las reglas de Firestore.'})})}
+  col.onSnapshot({includeMetadataChanges:true},q=>{if(deleting)return;items=q.docs.map(d=>({...d.data(),id:d.id}));if(q.metadata.fromCache&&!items.length)return;ready=true;draw();try{localStorage.setItem('snap',JSON.stringify(items))}catch(e){}notify();runPending();if(!items.length&&!seeded){seeded=true;seed()}},()=>{$('v').textContent='No se pudieron cargar tus datos. Revisa las reglas de Firestore.'})})}
 try{const c=JSON.parse(localStorage.getItem('snap'));if(c?.length&&!ready){items=c;ready=true;draw();runPending()}}catch(e){}
 </script></body></html>
